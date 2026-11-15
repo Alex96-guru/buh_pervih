@@ -115,7 +115,8 @@ function SpecialistContact({ service }: { service: Service }) {
         {service.contactEmail && <Button href={`mailto:${service.contactEmail}?subject=${emailSubject}&body=${emailBody}`} size={44} variant="secondary" className="w-full sm:w-auto">Написать на почту</Button>}
       </div>
       {service.contactEmail && <p className="break-all text-[14px] text-[var(--ink-2)]">Email: {service.contactEmail}</p>}
-      {service.contactPhone && <div className="flex flex-col gap-2 rounded-[14px] bg-[var(--page-bg)] p-4">
+      {service.contactPhone && service.maxUrl && <p className="text-[14px] text-[var(--ink-2)]">Номер MAX: {service.contactPhone}</p>}
+      {service.contactPhone && !service.maxUrl && <div className="flex flex-col gap-2 rounded-[14px] bg-[var(--page-bg)] p-4">
         <p className="text-[15px] font-semibold text-[var(--ink)]">MAX: {service.contactPhone}</p>
         <p className="text-[14px] leading-5 text-[var(--ink-2)]">Скопируйте номер и найдите его в поиске MAX.</p>
         <div className="flex flex-wrap gap-2">

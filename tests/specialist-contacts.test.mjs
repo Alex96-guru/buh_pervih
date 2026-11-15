@@ -44,7 +44,7 @@ test('specialist contacts and service ordering', {
     for (let n = 0; n < 100; n++) {
       try {
         if ((await fetch(`${origin}/api/health`)).ok &&
-            (await db.query("SELECT 1 FROM schema_migrations WHERE name = '016_service_contact_routes.sql'")).rows[0]) {
+            (await db.query("SELECT 1 FROM schema_migrations WHERE name = '017_service_max_links.sql'")).rows[0]) {
           ready = true
           break
         }
@@ -54,7 +54,7 @@ test('specialist contacts and service ordering', {
     }
     assert.ok(ready, `Server did not migrate and start: ${output.slice(-1000)}`)
     const { rows: routedServices } = await db.query(
-      "SELECT slug, price, specialist_phone, specialist_email FROM services WHERE slug IN ('lk-nalogoplatelshchika', 'voinskii-uchet') ORDER BY slug",
+      "SELECT slug, price, specialist_phone, specialist_email, specialist_max_url FROM services WHERE slug IN ('lk-nalogoplatelshchika', 'voinskii-uchet') ORDER BY slug",
     )
     assert.equal(routedServices.length, 2)
     assert.deepEqual(routedServices.map(({ slug, specialist_phone, specialist_email }) => [slug, specialist_phone, specialist_email]), [
@@ -62,6 +62,8 @@ test('specialist contacts and service ordering', {
       ['voinskii-uchet', '+79082586042', 'buhpervih@yandex.ru'],
     ])
     assert.equal(routedServices[0].price, '1 000 ₽')
+    assert.equal(routedServices[0].specialist_max_url, 'https://web.max.ru/195130023')
+    assert.equal(routedServices[1].specialist_max_url, 'https://web.max.ru/99416806')
 
     const call = async (path, { method = 'GET', body, cookie } = {}) => {
       const response = await fetch(`${origin}${path}`, {
