@@ -442,6 +442,11 @@ ordersRouter.post('/:id/messages/read', async (req, res, next) => {
  */
 ordersRouter.post('/:id/pay', async (req, res, next) => {
   try {
+    // The bank integration is not connected. Never mark a production order as paid here.
+    if (process.env.NODE_ENV === 'production') {
+      return res.status(403).json({ error: 'Онлайн-оплата временно недоступна' })
+    }
+
     const method = String(req.body?.method ?? '')
     if (!METHODS.includes(method)) {
       return res.status(400).json({ error: 'Выберите способ оплаты', field: 'method' })

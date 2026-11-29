@@ -1,5 +1,6 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readFile } from 'node:fs/promises'
 import express from 'express'
 import cookieParser from 'cookie-parser'
 import { pool } from './db/pool.mjs'
@@ -11,6 +12,7 @@ import { adminServicesRouter, servicesRouter } from './routes/services.mjs'
 import { ordersRouter } from './routes/orders.mjs'
 import { instructionPurchasesRouter } from './routes/instruction-purchases.mjs'
 import { protectApi, securityHeaders } from './security.mjs'
+import { renderSeoHtml, seoForPath, sitemapXml } from './seo.mjs'
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const app = express()
@@ -46,8 +48,24 @@ app.use('/api', (_req, res) => res.status(404).json({ error: 'Не найден�
 // Собранный фронтенд и разворот всех остальных адресов в index.html,
 // чтобы работали прямые ссылки на /login, /cabinet и /admin.
 const dist = path.join(root, 'dist')
-app.use(express.static(dist))
-app.get(/.*/, (_req, res) => res.sendFile(path.join(dist, 'index.html')))
+app.get('/sitemap.xml', async (_req, res, next) => {
+  try {
+    res.type('application/xml').set('Cache-Control', 'public, max-age=3600')
+    res.send(await sitemapXml(pool))
+  } catch (err) {
+    next(err)
+  }
+})
+app.use(express.static(dist, { index: false }))
+app.get(/.*/, async (req, res, next) => {
+  try {
+    const meta = await seoForPath(req.path, pool)
+    if (!meta.indexable) res.set('X-Robots-Tag', 'noindex, nofollow, noarchive')
+    res.type('html').send(renderSeoHtml(await readFile(path.join(dist, 'index.html'), 'utf8'), meta))
+  } catch (err) {
+    next(err)
+  }
+})
 
 app.use((err, _req, res, _next) => {
   if (err.type === 'entity.too.large') {
@@ -75,7 +93,7 @@ try {
 const port = Number(process.env.PORT) || 3000
 // В разработке localhost может разрешаться как ::1; принимаем IPv4 и IPv6.
 // В Railway сохраняем прежний IPv4 bind.
-const host = process.env.NODE_ENV === 'production' ? '0.0.0.0' : '::'
+const host = process.env.HOST || (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '::')
 app.listen(port, host, () => {
   console.log(`Сервер слушает порт ${port}`)
 })

@@ -17,6 +17,7 @@
     "start": "node server/index.mjs",
     "dev:api": "node --watch server/index.mjs",
     "db:migrate": "node server/db/migrate.mjs",
+    "db:import-instructions": "node server/db/import-instructions.mjs",
     "db:make-admin": "node server/db/make-admin.mjs"
   },
   "dependencies": {

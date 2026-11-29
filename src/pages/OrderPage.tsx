@@ -186,7 +186,11 @@ function OrderContent({ order, onChange, relatedOrders, currentUserId, isAdmin }
         </Panel>
       )}
 
-      {order.status === 'awaiting_payment' && <PaymentForm order={order} onChange={onChange} />}
+      {order.status === 'awaiting_payment' && (
+        import.meta.env.PROD
+          ? <StateNote icon={Clock} tone="accent">Онлайн-оплата временно недоступна. Специалист сообщит, когда появится возможность оплатить заказ.</StateNote>
+          : <PaymentForm order={order} onChange={onChange} />
+      )}
       {(order.status === 'paid' || order.status === 'closed') && <PaidState order={order} />}
       {(order.status === 'paid' || order.status === 'closed') && (
         <Button href={withParentOrder(CATALOG_PATH, order.parentOrderId ?? order.id)} className="w-full lg:w-fit">
