@@ -52,15 +52,19 @@ test('mocked bank: order, guest purchase, webhook, recovery and guarded download
   process.env.TOCHKA_CUSTOMER_CODE = customerCode
   process.env.TOCHKA_MERCHANT_ID = merchantId
   process.env.TOCHKA_API_BASE_URL = 'https://bank.mock/uapi'
-  process.env.RESEND_API_KEY = 'mock-mail-key'
+  process.env.MAIL_PROVIDER = 'unisender_go'
+  process.env.UNISENDER_GO_API_KEY = 'mock-mail-key'
+  process.env.UNISENDER_GO_TRACK_LINKS_DISABLED = 'true'
   process.env.MAIL_FROM = 'noreply@site.test'
+  process.env.OLGA_NOTIFICATION_EMAIL = 'olga@example.test'
   globalThis.fetch = async (input, init = {}) => {
     const url = String(input)
     if (url.startsWith(base)) return originalFetch(input, init)
     if (url === 'https://enter.tochka.com/doc/openapi/static/keys/public') return Response.json(jwk)
-    if (url === 'https://api.resend.com/emails') {
-      emails.push(JSON.parse(init.body))
-      return Response.json({ id: `email-${emails.length}` })
+    if (url === 'https://goapi.unisender.ru/ru/transactional/api/v1/email/send.json') {
+      const message = JSON.parse(init.body).message
+      emails.push(message)
+      return Response.json({ status: 'success', job_id: `email-${emails.length}`, emails: message.recipients.map(({ email }) => email) })
     }
     assert.ok(url.startsWith('https://bank.mock/uapi/'))
     assert.equal(init.headers.Authorization, 'Bearer mock-token')
@@ -210,8 +214,10 @@ test('mocked bank: order, guest purchase, webhook, recovery and guarded download
     assert.equal(oldDownload.status, 200)
     assert.equal((await call('/api/instruction-purchases/recover/request', { method: 'POST', body: { email: 'buyer@example.test' } })).status, 202)
     assert.equal((await call('/api/instruction-purchases/recover/request', { method: 'POST', body: { email: 'missing@example.test' } })).status, 202)
-    assert.equal(emails.length, 1)
-    const recoveryToken = new URL(emails[0].text.match(/https:\/\/\S+/)[0]).hash.split('=')[1]
+    const recoveryEmails = emails.filter((message) => message.subject.startsWith('Доступ'))
+    assert.equal(recoveryEmails.length, 1)
+    assert.equal(recoveryEmails[0].track_links, 0)
+    const recoveryToken = new URL(recoveryEmails[0].body.plaintext.match(/https:\/\/\S+/)[0]).hash.split('=')[1]
     const completed = await call('/api/instruction-purchases/recover/complete', { method: 'POST', body: { token: recoveryToken } })
     assert.equal(completed.status, 200)
     assert.equal((await call('/api/instruction-purchases/recover/complete', { method: 'POST', body: { token: recoveryToken } })).status, 404)
@@ -220,6 +226,14 @@ test('mocked bank: order, guest purchase, webhook, recovery and guarded download
     assert.equal((await call(download.data.download.url)).status, 200)
     assert.equal((await call(oldDownload.data.download.url)).status, 404)
     assert.equal((await call(`/api/instruction-purchases/${accessToken}/download-link`, { method: 'POST' })).status, 404)
+    const { processMailOutbox } = await import('../server/mail/outbox.mjs')
+    const notifications = []
+    assert.equal(await processMailOutbox({ db, send: async () => { throw new Error('mock outage') } }), true)
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM mail_outbox WHERE attempts = 1 AND sent_at IS NULL')).rows[0].n, 1)
+    await db.query('UPDATE mail_outbox SET next_attempt_at = now() WHERE attempts = 1 AND sent_at IS NULL')
+    for (let i = 0; i < 50 && await processMailOutbox({ db, send: async (message) => { notifications.push(message) } }); i += 1) {}
+    assert.ok(notifications.some((message) => message.to === 'olga@example.test' && message.subject.includes('Новая заявка')))
+    assert.ok(notifications.some((message) => message.to === 'buyer@example.test' && message.text.includes('оплачен')))
     const successPage = await call('/payment/success?order=' + order.id)
     const failPage = await call('/payment/fail?order=' + order.id)
     assert.equal(successPage.status, 200)

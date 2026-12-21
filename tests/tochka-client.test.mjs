@@ -151,14 +151,18 @@ test('account preflight accepts only one complete page of target business accoun
 test('recovery email sends only to configured recipient through mail API', async () => {
   let sent
   await sendRecoveryEmail('buyer@example.test', 'token', { env: {
-    RESEND_API_KEY: 'test-key', MAIL_FROM: 'noreply@example.test', APP_ORIGIN: 'https://site.test',
+    MAIL_PROVIDER: 'unisender_go', UNISENDER_GO_API_KEY: 'test-key',
+    UNISENDER_GO_TRACK_LINKS_DISABLED: 'true',
+    MAIL_FROM: 'noreply@example.test', APP_ORIGIN: 'https://site.test',
   }, fetchImpl: async (url, init) => {
-    assert.equal(url, 'https://api.resend.com/emails')
+    assert.equal(url, 'https://goapi.unisender.ru/ru/transactional/api/v1/email/send.json')
+    assert.equal(init.headers['X-API-KEY'], 'test-key')
     sent = JSON.parse(init.body)
-    return new Response('{}', { status: 200 })
+    return Response.json({ status: 'success', emails: ['buyer@example.test'], job_id: 'mail-1' })
   } })
-  assert.deepEqual(sent.to, ['buyer@example.test'])
-  assert.match(sent.text, /#token=token/)
+  assert.deepEqual(sent.message.recipients, [{ email: 'buyer@example.test' }])
+  assert.equal(sent.message.track_links, 0)
+  assert.match(sent.message.body.plaintext, /#token=token/)
   await assert.rejects(() => sendRecoveryEmail('buyer@example.test', 'token', { env: {} }))
 })
 

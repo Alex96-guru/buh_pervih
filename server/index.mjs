@@ -13,6 +13,7 @@ import { ordersRouter } from './routes/orders.mjs'
 import { instructionPurchasesRouter } from './routes/instruction-purchases.mjs'
 import { tochkaWebhookRouter } from './routes/tochka-webhook.mjs'
 import { protectApi, securityHeaders } from './security.mjs'
+import { startMailWorker } from './mail/outbox.mjs'
 import { renderSeoHtml, seoForPath, sitemapXml } from './seo.mjs'
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -88,6 +89,7 @@ app.use((err, _req, res, _next) => {
 // а причину видно в логах и в /api/health.
 try {
   await runMigrations()
+  if (process.env.NODE_ENV !== 'test') startMailWorker()
 } catch (err) {
   console.error('Миграции при старте не прошли:', err.code ?? err.cause?.code ?? 'unknown')
 }
