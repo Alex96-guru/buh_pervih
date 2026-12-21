@@ -7,10 +7,12 @@ import type { InstructionDownload, InstructionPurchase as Purchase } from '../li
 import type { PaymentMethod } from '../lib/orders'
 import { formatDateTime, formatRub } from '../lib/orders'
 import { useAuth } from '../lib/auth'
+import { Link } from 'react-router-dom'
 
 export function InstructionPurchase({ service }: { service: Service }) {
   const { user } = useAuth()
   const [enabled, setEnabled] = useState<boolean | null>(null)
+  const [live, setLive] = useState(false)
   const [email, setEmail] = useState(user?.email ?? '')
   const [method, setMethod] = useState<PaymentMethod>('card')
   const [purchase, setPurchase] = useState<Purchase | null>(null)
@@ -31,7 +33,8 @@ export function InstructionPurchase({ service }: { service: Service }) {
       try {
         const config = await api.instructionPaymentConfig()
         if (!active) return
-        setEnabled(config.testPaymentsEnabled)
+        setEnabled(config.testPaymentsEnabled || config.paymentsEnabled)
+        setLive(config.paymentsEnabled)
         const token = sessionStorage.getItem(storageKey)
         if (!token) return
         const result = await api.instructionPurchase(token)
@@ -53,7 +56,13 @@ export function InstructionPurchase({ service }: { service: Service }) {
     return () => { active = false }
   }, [storageKey])
 
-  async function pay(token: string) {
+  async function pay(token: string, purchaseId?: string) {
+    if (live) {
+      if (purchaseId) sessionStorage.setItem(`tochka-purchase-token:${purchaseId}`, token)
+      const result = await api.payInstruction(token)
+      window.location.assign(result.paymentUrl)
+      return
+    }
     const result = await api.testPayInstruction(token, method)
     setPurchase(result.purchase)
     setDownload(result.download)
@@ -66,14 +75,16 @@ export function InstructionPurchase({ service }: { service: Service }) {
     setError('')
     try {
       let token = accessToken
+      let purchaseId = purchase?.id
       if (!token) {
         const created = await api.createInstructionPurchase(service.slug, email)
         token = created.accessToken
         setAccessToken(token)
         setPurchase(created.purchase)
+        purchaseId = created.purchase.id
         sessionStorage.setItem(storageKey, token)
       }
-      await pay(token)
+      await pay(token, purchaseId)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Не удалось оформить покупку')
     } finally {
@@ -99,16 +110,17 @@ export function InstructionPurchase({ service }: { service: Service }) {
           {!accessToken && <label className="flex flex-col gap-1 text-[14px] font-semibold text-[var(--ink)]">Email для покупки
             <input type="email" required maxLength={254} autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@example.com" className="h-[46px] rounded-[10px] border border-[var(--line)] px-3 text-[16px] font-normal outline-none focus:border-[var(--accent)]" />
           </label>}
-          <fieldset className="flex flex-wrap gap-3"><legend className="mb-2 text-[14px] font-semibold text-[var(--ink)]">Способ оплаты</legend>
+          {live ? <p className="text-[14px] text-[var(--ink-2)]">Карту или СБП можно выбрать на защищённой странице банка.</p> : <fieldset className="flex flex-wrap gap-3"><legend className="mb-2 text-[14px] font-semibold text-[var(--ink)]">Способ оплаты</legend>
             {([['card', 'Картой'], ['sbp', 'Через СБП']] as const).map(([value, label]) => (
               <label key={value} className="flex min-h-[42px] cursor-pointer items-center gap-2 rounded-[10px] border border-[var(--line)] px-3 text-[14px]"><input type="radio" name="instruction-method" checked={method === value} onChange={() => setMethod(value)} />{label}</label>
             ))}
-          </fieldset>
-          <p className="flex items-center gap-2 rounded-[12px] border border-[#E0B441] bg-[#FFF8E6] p-3 text-[14px] text-[var(--ink)]"><FlaskConical size={18} />Тестовая оплата — деньги не списываются.</p>
-          <button type="submit" disabled={busy} className="min-h-[48px] w-full cursor-pointer rounded-[12px] bg-[var(--accent)] px-5 font-bold text-white disabled:opacity-50 sm:w-fit">{busy ? 'Проверяем…' : 'Тестовая оплата'}</button>
+          </fieldset>}
+          {!live && <p className="flex items-center gap-2 rounded-[12px] border border-[#E0B441] bg-[#FFF8E6] p-3 text-[14px] text-[var(--ink)]"><FlaskConical size={18} />Тестовая оплата — деньги не списываются.</p>}
+          <button type="submit" disabled={busy} className="min-h-[48px] w-full cursor-pointer rounded-[12px] bg-[var(--accent)] px-5 font-bold text-white disabled:opacity-50 sm:w-fit">{busy ? 'Проверяем…' : live ? 'Оплатить' : 'Тестовая оплата'}</button>
         </form>
       )}
       {error && <p role="alert" className="text-[14px] text-[var(--danger)]">{error}</p>}
+      <Link to="/instructions/recover" className="text-[14px] font-semibold text-[var(--accent)]">Восстановить доступ к оплаченной инструкции</Link>
     </section>
   )
 }

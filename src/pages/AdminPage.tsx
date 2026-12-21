@@ -1,8 +1,9 @@
 import { useEffect } from 'react'
-import { LayoutGrid, ShoppingBag, Users } from 'lucide-react'
+import { CreditCard, LayoutGrid, ShoppingBag, Users } from 'lucide-react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { AdminServices } from '../components/admin/AdminServices'
 import { AdminOrders } from '../components/admin/AdminOrders'
+import { AdminPayments } from '../components/admin/AdminPayments'
 import { AdminUsers } from '../components/admin/AdminUsers'
 import { Footer } from '../components/Footer'
 import { Header } from '../components/Header'
@@ -11,6 +12,7 @@ import { cn } from '../lib/cn'
 
 const TABS = [
   { id: 'orders', label: 'Заказы', icon: ShoppingBag },
+  { id: 'payments', label: 'Платежи', icon: CreditCard },
   { id: 'services', label: 'Услуги', icon: LayoutGrid },
   { id: 'users', label: 'Пользователи', icon: Users },
 ] as const
@@ -23,7 +25,7 @@ export function AdminPage() {
 
   // Вкладка в адресе (/admin?tab=users) — переживает перезагрузку страницы.
   const [params, setParams] = useSearchParams()
-  const tab: TabId = params.get('tab') === 'users' ? 'users' : params.get('tab') === 'services' ? 'services' : 'orders'
+  const tab: TabId = params.get('tab') === 'users' ? 'users' : params.get('tab') === 'services' ? 'services' : params.get('tab') === 'payments' ? 'payments' : 'orders'
 
   useEffect(() => {
     if (!authLoading && !isAdmin) navigate('/', { replace: true })
@@ -60,7 +62,7 @@ export function AdminPage() {
             ))}
           </div>
 
-          {tab === 'orders' ? <AdminOrders currentUserId={user?.id ?? ''} /> : tab === 'services' ? <AdminServices /> : <AdminUsers />}
+          {tab === 'orders' ? <AdminOrders currentUserId={user?.id ?? ''} /> : tab === 'payments' ? <AdminPayments /> : tab === 'services' ? <AdminServices /> : <AdminUsers />}
         </div>
       </main>
 

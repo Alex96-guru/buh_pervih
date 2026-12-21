@@ -11,6 +11,8 @@ import { ContactsPage } from './pages/ContactsPage'
 import { HomePage } from './pages/HomePage'
 import { LoginPage } from './pages/LoginPage'
 import { OrderPage } from './pages/OrderPage'
+import { PaymentResultPage } from './pages/PaymentResultPage'
+import { InstructionRecoveryPage } from './pages/InstructionRecoveryPage'
 import { PrivacyPage } from './pages/PrivacyPage'
 import { RegisterPage } from './pages/RegisterPage'
 import { ServicePage } from './pages/ServicePage'
@@ -30,6 +32,9 @@ export function App() {
           <Route path="/privacy" element={<PrivacyPage />} />
           <Route path="/checkout/:slug" element={<CheckoutPage />} />
           <Route path="/orders/:id" element={<OrderPage />} />
+          <Route path="/payment/success" element={<PaymentResultPage />} />
+          <Route path="/payment/fail" element={<PaymentResultPage failed />} />
+          <Route path="/instructions/recover" element={<InstructionRecoveryPage />} />
           <Route path="/cabinet" element={<CabinetPage />} />
           <Route path="/admin" element={<AdminPage />} />
           {/* Неизвестный адрес — показываем главную, чтобы не ловить пустой экран. */}

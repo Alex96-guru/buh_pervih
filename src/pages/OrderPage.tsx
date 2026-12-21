@@ -188,7 +188,7 @@ function OrderContent({ order, onChange, relatedOrders, currentUserId, isAdmin }
 
       {order.status === 'awaiting_payment' && (
         import.meta.env.PROD
-          ? <StateNote icon={Clock} tone="accent">Онлайн-оплата временно недоступна. Специалист сообщит, когда появится возможность оплатить заказ.</StateNote>
+          ? <ProductionPayment order={order} onChange={onChange} />
           : <PaymentForm order={order} onChange={onChange} />
       )}
       {(order.status === 'paid' || order.status === 'closed') && <PaidState order={order} />}
@@ -225,6 +225,14 @@ function OrderContent({ order, onChange, relatedOrders, currentUserId, isAdmin }
   )
 }
 
+function ProductionPayment({ order, onChange }: { order: Order; onChange: (order: Order) => void }) {
+  const [enabled, setEnabled] = useState(false)
+  useEffect(() => { void api.orderPaymentConfig().then((result) => setEnabled(result.enabled)).catch(() => setEnabled(false)) }, [])
+  return enabled
+    ? <PaymentForm order={order} onChange={onChange} live />
+    : <StateNote icon={Clock} tone="accent">Онлайн-оплата временно недоступна. Специалист сообщит, когда появится возможность оплатить заказ.</StateNote>
+}
+
 function StateNote({
   icon: Icon,
   tone,
@@ -253,7 +261,7 @@ function StateNote({
   )
 }
 
-function PaymentForm({ order, onChange }: { order: Order; onChange: (order: Order) => void }) {
+function PaymentForm({ order, onChange, live = false }: { order: Order; onChange: (order: Order) => void; live?: boolean }) {
   const [method, setMethod] = useState<PaymentMethod>('card')
   const [paying, setPaying] = useState(false)
   const [payError, setPayError] = useState('')
@@ -263,8 +271,9 @@ function PaymentForm({ order, onChange }: { order: Order; onChange: (order: Orde
     setPaying(true)
     setPayError('')
     try {
-      const { order: next } = await api.payOrder(order.id, method)
-      onChange(next)
+      const { order: next, paymentUrl } = await api.payOrder(order.id, method)
+      if (paymentUrl) { window.location.assign(paymentUrl); return }
+      if (next) onChange(next)
       window.scrollTo({ top: 0 })
     } catch (err) {
       setPayError(err instanceof Error ? err.message : 'Не удалось оплатить')
@@ -274,7 +283,7 @@ function PaymentForm({ order, onChange }: { order: Order; onChange: (order: Orde
 
   return (
     <>
-      <Panel title="Способ оплаты">
+      {live ? <p className="text-[15px] text-[var(--ink-2)]">Карту или СБП можно выбрать на защищённой странице банка.</p> : <Panel title="Способ оплаты">
         <div role="radiogroup" aria-label="Способ оплаты" className="flex w-full flex-col gap-3 lg:flex-row">
           {PAYMENT_METHODS.map((option) => {
             const Icon = METHOD_ICONS[option.value]
@@ -305,15 +314,15 @@ function PaymentForm({ order, onChange }: { order: Order; onChange: (order: Orde
             )
           })}
         </div>
-      </Panel>
+      </Panel>}
 
       {/* Пока эквайринг не подключён — честно предупреждаем, что это тест. */}
-      <div className="flex w-full items-start gap-[10px] rounded-[16px] border border-dashed border-[#E0B441] bg-[#FFF8E6] px-4 py-[14px]">
+      {!live && <div className="flex w-full items-start gap-[10px] rounded-[16px] border border-dashed border-[#E0B441] bg-[#FFF8E6] px-4 py-[14px]">
         <FlaskConical size={20} className="mt-px shrink-0 text-[#A87A00]" />
         <p className="flex-1 text-[15px] leading-[22px] font-medium text-[var(--ink)]">
           Тестовый режим: оплата не списывает деньги, заказ просто отметится оплаченным.
         </p>
-      </div>
+      </div>}
 
       <div className="flex w-full flex-col gap-3">
         <SubmitButton type="button" onClick={pay} disabled={paying}>

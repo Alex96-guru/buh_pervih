@@ -1,10 +1,82 @@
 import { Router } from 'express'
 import { pool } from '../db/pool.mjs'
 import { requireAdmin } from '../middleware.mjs'
+import { findOperationsByLinkId, operationMatchesPayment, reconcilePayment } from '../tochka/payments.mjs'
+import { getPaymentOperation, tochkaConfig } from '../tochka/client.mjs'
 
 export const adminRouter = Router()
 
 adminRouter.use(requireAdmin)
+
+adminRouter.get('/orders/:id/payment', async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(`SELECT id, amount, currency, status, payment_method,
+      paid_at, operation_id, created_at FROM tochka_payments WHERE order_id = $1
+      ORDER BY created_at DESC LIMIT 1`, [req.params.id])
+    return res.json({ payment: rows[0] ?? null })
+  } catch (error) { return next(error) }
+})
+
+adminRouter.post('/orders/:id/payment/check', async (req, res, next) => {
+  try {
+    if (!tochkaConfig().enabled) return res.status(503).json({ error: 'Проверка банка недоступна' })
+    const { rows } = await pool.query(`SELECT * FROM tochka_payments WHERE order_id = $1
+      ORDER BY created_at DESC LIMIT 1`, [req.params.id])
+    if (!rows[0]) return res.status(404).json({ error: 'Платёж не найден' })
+    const status = await reconcilePayment(rows[0])
+    return res.json({ status })
+  } catch (error) { return next(error) }
+})
+
+adminRouter.get('/payments', async (_req, res, next) => {
+  try {
+    const { rows } = await pool.query(`SELECT id, order_id, instruction_purchase_id,
+      payment_link_id, operation_id, amount, currency, status, payment_method, paid_at, created_at
+      FROM tochka_payments ORDER BY created_at DESC LIMIT 100`)
+    return res.json({ payments: rows })
+  } catch (error) { return next(error) }
+})
+
+adminRouter.post('/payments/:id/reconcile', async (req, res, next) => {
+  try {
+    if (!tochkaConfig().enabled) return res.status(503).json({ error: 'Проверка банка недоступна' })
+    const { rows } = await pool.query('SELECT * FROM tochka_payments WHERE id = $1', [req.params.id])
+    const payment = rows[0]
+    if (!payment) return res.status(404).json({ error: 'Платёж не найден' })
+    const operationId = req.body?.operationId
+    if (typeof operationId !== 'string' || !/^[\w-]{1,100}$/.test(operationId)) return res.status(400).json({ error: 'Укажите идентификатор операции банка' })
+    if (payment.operation_id && payment.operation_id !== operationId) return res.status(409).json({ error: 'У платежа уже есть другая операция' })
+    const info = await getPaymentOperation(operationId)
+    const operation = info?.Data?.Operation?.find((item) => item.operationId === operationId)
+    if (!operationMatchesPayment(operation, payment)) return res.status(409).json({ error: 'Данные операции не совпадают с платежом' })
+    if (!payment.operation_id) await pool.query(`UPDATE tochka_payments SET operation_id = $2,
+      payment_link = $3, status = 'CREATED' WHERE id = $1 AND operation_id IS NULL
+      AND status IN ('creating', 'uncertain')`, [payment.id, operationId, operation.paymentLink || null])
+    const { rows: current } = await pool.query('SELECT * FROM tochka_payments WHERE id = $1', [payment.id])
+    const status = await reconcilePayment(current[0])
+    return res.json({ status })
+  } catch (error) { return next(error) }
+})
+
+adminRouter.post('/payments/:id/close-uncertain', async (req, res, next) => {
+  try {
+    if (!tochkaConfig().enabled) return res.status(503).json({ error: 'Проверка банка недоступна' })
+    if (req.body?.confirm !== true) return res.status(400).json({ error: 'Требуется подтверждение ручной проверки' })
+    const { rows } = await pool.query('SELECT * FROM tochka_payments WHERE id = $1', [req.params.id])
+    const payment = rows[0]
+    if (!payment || !['creating', 'uncertain'].includes(payment.status) || payment.operation_id) {
+      return res.status(409).json({ error: 'Платёж нельзя закрыть как не созданный' })
+    }
+    if (Date.now() - new Date(payment.created_at).getTime() < 8 * 86400000) {
+      return res.status(409).json({ error: 'Срок платёжной ссылки ещё не истёк. Повторная оплата заблокирована.' })
+    }
+    if ((await findOperationsByLinkId(payment)).length) return res.status(409).json({ error: 'В банке найдена операция. Сверьте её идентификатор.' })
+    const result = await pool.query(`UPDATE tochka_payments SET status = 'abandoned'
+      WHERE id = $1 AND status IN ('creating', 'uncertain') AND operation_id IS NULL`, [payment.id])
+    if (result.rowCount !== 1) return res.status(409).json({ error: 'Состояние платежа изменилось' })
+    return res.json({ status: 'abandoned' })
+  } catch (error) { return next(error) }
+})
 
 const STATUS_TRANSITIONS = {
   new: ['in_progress', 'cancelled'],

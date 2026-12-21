@@ -151,10 +151,22 @@ export const api = {
     }),
 
   payOrder: (id: string, method: PaymentMethod) =>
-    request<{ order: Order }>(`/api/orders/${encodeURIComponent(id)}/pay`, {
+    request<{ order?: Order; paymentUrl?: string }>(`/api/orders/${encodeURIComponent(id)}/pay`, {
       method: 'POST',
       body: JSON.stringify({ method }),
     }),
+
+  orderPayment: (id: string) => request<{ order: Order; payment: { status: string } | null }>(`/api/orders/${encodeURIComponent(id)}/payment`),
+  orderPaymentConfig: () => request<{ enabled: boolean }>('/api/orders/payment-config'),
+  adminOrderPayment: (id: string) => request<{ payment: { amount: string; currency: string; status: string; payment_method: string | null; paid_at: string | null; operation_id: string | null } | null }>(`/api/admin/orders/${encodeURIComponent(id)}/payment`),
+  adminCheckOrderPayment: (id: string) => request<{ status: string }>(`/api/admin/orders/${encodeURIComponent(id)}/payment/check`, { method: 'POST' }),
+  adminPayments: () => request<{ payments: Array<{ id: string; order_id: string | null; instruction_purchase_id: string | null; payment_link_id: string; operation_id: string | null; amount: string; currency: string; status: string; payment_method: string | null; paid_at: string | null; created_at: string }> }>('/api/admin/payments'),
+  adminReconcilePayment: (id: string, operationId: string) => request<{ status: string }>(`/api/admin/payments/${encodeURIComponent(id)}/reconcile`, { method: 'POST', body: JSON.stringify({ operationId }) }),
+  adminCloseUncertainPayment: (id: string) => request<{ status: string }>(`/api/admin/payments/${encodeURIComponent(id)}/close-uncertain`, { method: 'POST', body: JSON.stringify({ confirm: true }) }),
+  payInstruction: (token: string) => request<{ paymentUrl: string }>(`/api/instruction-purchases/${encodeURIComponent(token)}/pay`, { method: 'POST' }),
+  instructionPurchasePayment: (token: string) => request<{ purchase: InstructionPurchase; paymentStatus: string | null }>(`/api/instruction-purchases/${encodeURIComponent(token)}/payment`),
+  requestInstructionRecovery: (email: string) => request<{ message: string }>('/api/instruction-purchases/recover/request', { method: 'POST', body: JSON.stringify({ email }) }),
+  completeInstructionRecovery: (token: string) => request<{ accessToken: string }>('/api/instruction-purchases/recover/complete', { method: 'POST', body: JSON.stringify({ token }) }),
 
   cancelOrder: (id: string) =>
     request<{ order: Order }>(`/api/orders/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
@@ -176,7 +188,7 @@ export const api = {
 
   adminServices: () => request<{ services: Service[] }>('/api/admin/services'),
 
-  instructionPaymentConfig: () => request<{ testPaymentsEnabled: boolean }>('/api/instruction-purchases/config'),
+  instructionPaymentConfig: () => request<{ testPaymentsEnabled: boolean; paymentsEnabled: boolean }>('/api/instruction-purchases/config'),
   createInstructionPurchase: (slug: string, email: string) => request<{ purchase: InstructionPurchase; accessToken: string }>('/api/instruction-purchases', {
     method: 'POST', body: JSON.stringify({ slug, email }),
   }),

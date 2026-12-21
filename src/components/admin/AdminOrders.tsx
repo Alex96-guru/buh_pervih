@@ -100,6 +100,7 @@ export function AdminOrders({ currentUserId }: { currentUserId: string }) {
                 <div className="min-w-0"><p className="text-[13px] text-[var(--ink-2)]">Заказ № {selected.number} · {STATUS_LABELS[selected.status]}</p><h3 className="truncate text-[18px] font-bold text-[var(--ink)]">{selected.customer.fullName}</h3></div>
               </div>
               <div className="order-1 lg:order-2"><AdminOrderControls order={selected} onUpdated={updateOrder} /></div>
+              <AdminPayment orderId={selected.id} />
               {selected.status !== 'cancelled' && <div className="order-2 lg:order-3"><OrderConversation key={selected.id} orderId={selected.id} currentUserId={currentUserId} isAdmin /></div>}
               <section className="order-3 rounded-[20px] border border-[var(--line)] bg-white p-5 lg:order-1 lg:p-6">
                 <h3 className="text-[20px] font-bold text-[var(--ink)]">Заказ № {selected.number}</h3>
@@ -125,6 +126,26 @@ export function AdminOrders({ currentUserId }: { currentUserId: string }) {
       )}
     </div>
   )
+}
+
+function AdminPayment({ orderId }: { orderId: string }) {
+  const [payment, setPayment] = useState<Awaited<ReturnType<typeof api.adminOrderPayment>>['payment']>(null)
+  const [error, setError] = useState('')
+  useEffect(() => { void api.adminOrderPayment(orderId).then((result) => setPayment(result.payment)).catch(() => setPayment(null)) }, [orderId])
+  async function check() {
+    try { await api.adminCheckOrderPayment(orderId); setPayment((await api.adminOrderPayment(orderId)).payment); setError('') }
+    catch (err) { setError(err instanceof Error ? err.message : 'Не удалось проверить платёж') }
+  }
+  if (!payment) return null
+  return <section className="rounded-[20px] border border-[var(--line)] bg-white p-5 text-[14px] text-[var(--ink)]">
+    <h3 className="text-[18px] font-bold">Оплата</h3>
+    <p>Статус: {payment.status}</p><p>Сумма: {payment.amount} {payment.currency}</p>
+    <p>Способ: {payment.payment_method || 'не указан'}</p>
+    <p>Дата: {payment.paid_at ? formatDateTime(payment.paid_at) : 'не оплачено'}</p>
+    <p className="break-all">Операция: {payment.operation_id || 'не получена'}</p>
+    <button type="button" onClick={() => void check()} className="mt-3 font-semibold text-[var(--accent)]">Проверить в банке</button>
+    {error && <p role="alert" className="text-[var(--danger)]">{error}</p>}
+  </section>
 }
 
 const ACTIONS: Partial<Record<OrderStatus, Array<{ status: OrderStatus; label: string }>>> = {

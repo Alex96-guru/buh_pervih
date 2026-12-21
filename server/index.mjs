@@ -11,6 +11,7 @@ import { adminRouter } from './routes/admin.mjs'
 import { adminServicesRouter, servicesRouter } from './routes/services.mjs'
 import { ordersRouter } from './routes/orders.mjs'
 import { instructionPurchasesRouter } from './routes/instruction-purchases.mjs'
+import { tochkaWebhookRouter } from './routes/tochka-webhook.mjs'
 import { protectApi, securityHeaders } from './security.mjs'
 import { renderSeoHtml, seoForPath, sitemapXml } from './seo.mjs'
 
@@ -22,6 +23,7 @@ app.disable('x-powered-by')
 app.set('trust proxy', 1)
 
 app.use(securityHeaders)
+app.use('/api/webhooks/tochka', express.text({ type: 'text/plain', limit: '20kb' }), tochkaWebhookRouter)
 app.use('/api', protectApi)
 app.use(express.json({ limit: '100kb' }))
 app.use(cookieParser())
@@ -94,6 +96,6 @@ const port = Number(process.env.PORT) || 3000
 // В разработке localhost может разрешаться как ::1; принимаем IPv4 и IPv6.
 // В Railway сохраняем прежний IPv4 bind.
 const host = process.env.HOST || (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '::')
-app.listen(port, host, () => {
+export const server = app.listen(port, host, () => {
   console.log(`Сервер слушает порт ${port}`)
 })

@@ -1,0 +1,147 @@
+import assert from 'node:assert/strict'
+import { generateKeyPairSync, sign } from 'node:crypto'
+import test from 'node:test'
+import { createReceiptPayment, getCustomers, getRetailers, getPaymentOperation, getPaymentOperations, parseVerifiedWebhook, receiptItem, receiptPaymentBody, tochkaConfig, verifiedPaymentFields } from '../server/tochka/client.mjs'
+import { discoverBankIdentity, verifyBankIdentity } from '../server/tochka/identity.mjs'
+import { operationMatchesPayment } from '../server/tochka/payments.mjs'
+import { sendRecoveryEmail } from '../server/instructions/email.mjs'
+import { assessPermissions, checkGrantedPermissions } from '../server/tochka/permissions.mjs'
+
+test('payments stay disabled by default and require HTTPS', () => {
+  assert.equal(tochkaConfig({}).enabled, false)
+  assert.throws(() => tochkaConfig({ TOCHKA_API_BASE_URL: 'http://example.test' }))
+})
+
+test('receipt uses database-sized totals and explicit tax parameters', () => {
+  const item = receiptItem('Бухгалтерская услуга', 250)
+  const body = receiptPaymentBody({ customerCode: '300000092', merchantId: '200000000001056',
+    amount: 250, email: 'buyer@example.test', items: [item], paymentLinkId: 'o-test',
+    redirectUrl: 'https://example.test/payment/success', failRedirectUrl: 'https://example.test/payment/fail' })
+  assert.equal(body.Data.taxSystemCode, 'usn_income')
+  assert.equal(body.Data.Items[0].vatType, 'none')
+  assert.equal(body.Data.Items[0].paymentMethod, 'full_payment')
+  assert.throws(() => receiptPaymentBody({ ...body.Data, amount: 1, items: [item], email: 'buyer@example.test' }))
+})
+
+test('webhook rejects invalid signature and algorithm', () => {
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
+  const jwk = publicKey.export({ format: 'jwk' })
+  const payload = { webhookType: 'acquiringInternetPayment', status: 'APPROVED' }
+  const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url')
+  const data = `${encode({ alg: 'RS256', typ: 'JWT' })}.${encode(payload)}`
+  const jwt = `${data}.${sign('RSA-SHA256', Buffer.from(data), privateKey).toString('base64url')}`
+  assert.deepEqual(parseVerifiedWebhook(jwt, jwk), payload)
+  assert.throws(() => parseVerifiedWebhook(`${data}.AAAA`, jwk))
+  assert.throws(() => parseVerifiedWebhook(`${encode({ alg: 'none' })}.${encode(payload)}.AAAA`, jwk))
+})
+
+test('bank confirmation must match operation, link, merchant, customer and amount', () => {
+  const payment = { operation_id: 'op-1', payment_link_id: 'bp-1', amount: '250.00' }
+  const config = { merchantId: '200000000001056', customerCode: '300000092' }
+  const data = { status: 'APPROVED', operationId: 'op-1', paymentLinkId: 'bp-1',
+    merchantId: config.merchantId, customerCode: config.customerCode, amount: '250.00', paymentType: 'card' }
+  assert.deepEqual(verifiedPaymentFields(data, payment, config), { method: 'card' })
+  for (const field of ['status', 'operationId', 'paymentLinkId', 'merchantId', 'customerCode', 'amount']) {
+    assert.equal(verifiedPaymentFields({ ...data, [field]: 'wrong' }, payment, config), null)
+  }
+})
+
+test('mock bank API covers identity, receipt creation, list and operation status', async () => {
+  const config = { ...tochkaConfig({ TOCHKA_API_BASE_URL: 'https://bank.example.test/uapi' }),
+    token: 'test-token', customerCode: '300000092', merchantId: '200000000001056' }
+  const customer = { customerCode: config.customerCode, customerType: 'Business',
+    taxCode: '5981014378', fullName: 'ООО «ЦБО Бухгалтерия Первых»' }
+  const retailer = { customerCode: config.customerCode, merchantId: config.merchantId, status: 'REG', isActive: true }
+  const operation = { customerCode: config.customerCode, merchantId: config.merchantId,
+    paymentLinkId: 'bp-1', operationId: 'op-1', amount: '250.00', status: 'CREATED', paymentType: 'card' }
+  const calls = []
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, init })
+    assert.equal(init.headers.Authorization, 'Bearer test-token')
+    let data
+    if (url.endsWith('/open-banking/v1.0/customers')) data = { Data: { Customer: [customer] } }
+    else if (url.includes('/retailers?')) data = { Data: { Retailer: [retailer] } }
+    else if (url.endsWith('/payments_with_receipt')) {
+      assert.equal(init.method, 'POST')
+      assert.equal(JSON.parse(init.body).Data.Items[0].vatType, 'none')
+      data = { Data: { ...operation, paymentLink: 'https://bank.example.test/pay' } }
+    } else if (url.includes('/payments?')) data = { Data: { Operation: [operation] }, Meta: { totalPages: 1 } }
+    else if (url.endsWith('/payments/op-1')) data = { Data: { Operation: [operation] } }
+    else throw new Error('Unexpected bank request')
+    return new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } })
+  }
+  const options = { config, fetchImpl }
+  assert.deepEqual(verifyBankIdentity(await getCustomers(options), await getRetailers(config.customerCode, options), config),
+    { customerCode: config.customerCode, merchantId: config.merchantId })
+  const body = receiptPaymentBody({ customerCode: config.customerCode, merchantId: config.merchantId,
+    amount: 250, email: 'buyer@example.test', items: [receiptItem('Услуга', 250)], paymentLinkId: 'bp-1',
+    redirectUrl: 'https://site.test/payment/success', failRedirectUrl: 'https://site.test/payment/fail' })
+  assert.equal((await createReceiptPayment(body, options)).Data.operationId, 'op-1')
+  assert.equal((await getPaymentOperations(config.customerCode, '2026-12-20', '2026-12-22', 1, options)).Data.Operation.length, 1)
+  assert.equal((await getPaymentOperation('op-1', options)).Data.Operation[0].status, 'CREATED')
+  assert.equal(calls.length, 5)
+  assert.equal(operationMatchesPayment(operation, { operation_id: 'op-1', payment_link_id: 'bp-1', amount: '250.00' }, config), true)
+  assert.equal(operationMatchesPayment({ ...operation, amount: '249.00' }, { operation_id: 'op-1', payment_link_id: 'bp-1', amount: '250.00' }, config), false)
+  assert.throws(() => verifyBankIdentity({ Data: { Customer: [customer, { customerType: 'Personal' }] } },
+    { Data: { Retailer: [retailer] } }, config))
+  assert.throws(() => verifyBankIdentity({ Data: { Customer: [customer] } },
+    { Data: { Retailer: [{ ...retailer, isActive: false }] } }, config))
+})
+
+test('identity discovery stops before retailer lookup on foreign or personal access', async () => {
+  const config = { baseUrl: 'https://bank.example.test/uapi', token: 'test-token' }
+  const customer = { customerCode: '300000092', customerType: 'Business', taxCode: '5981014378',
+    fullName: 'ООО «ЦБО Бухгалтерия Первых»' }
+  let retailerCalls = 0
+  const fetchImpl = async (url) => {
+    if (url.endsWith('/customers')) return Response.json({ Data: { Customer: [customer] } })
+    retailerCalls++
+    return Response.json({ Data: { Retailer: [{ customerCode: customer.customerCode,
+      merchantId: '200000000001056', status: 'REG', isActive: true }] } })
+  }
+  assert.deepEqual(await discoverBankIdentity({ config, fetchImpl }),
+    { customerCode: '300000092', merchantId: '200000000001056' })
+  assert.equal(retailerCalls, 1)
+  const foreignFetch = async (url) => {
+    if (url.endsWith('/customers')) return Response.json({ Data: { Customer: [customer, { customerType: 'Personal' }] } })
+    retailerCalls++
+    throw new Error('Retailers must not be queried')
+  }
+  await assert.rejects(() => discoverBankIdentity({ config, fetchImpl: foreignFetch }))
+  assert.equal(retailerCalls, 1)
+})
+
+test('recovery email sends only to configured recipient through mail API', async () => {
+  let sent
+  await sendRecoveryEmail('buyer@example.test', 'token', { env: {
+    RESEND_API_KEY: 'test-key', MAIL_FROM: 'noreply@example.test', APP_ORIGIN: 'https://site.test',
+  }, fetchImpl: async (url, init) => {
+    assert.equal(url, 'https://api.resend.com/emails')
+    sent = JSON.parse(init.body)
+    return new Response('{}', { status: 200 })
+  } })
+  assert.deepEqual(sent.to, ['buyer@example.test'])
+  assert.match(sent.text, /#token=token/)
+  await assert.rejects(() => sendRecoveryEmail('buyer@example.test', 'token', { env: {} }))
+})
+
+test('granted permissions reject outgoing transfer rights', () => {
+  const config = { customerCode: '300000092', clientId: 'site-client' }
+  const access = assessPermissions([{ status: 'Authorised', isValid: true, ...config,
+    permissions: ['ReadCustomerData', 'ReadAcquiringData', 'MakeAcquiringOperation', 'CreatePaymentOrder'] }], config)
+  assert.deepEqual(access.missing, [])
+  assert.deepEqual(access.forbidden, ['CreatePaymentOrder'])
+  assert.equal(access.hasWebhookPermission, false)
+})
+
+test('permission preflight reads parent and child consent responses', async () => {
+  const config = { baseUrl: 'https://bank.example.test/uapi', token: 'test-token',
+    customerCode: '300000092', clientId: 'site-client' }
+  const fetchImpl = async (url) => Response.json(url.endsWith('/consents')
+    ? { Data: { Consent: [{ consentId: 'parent-1' }] } }
+    : { Data: { Consent: [{ status: 'Authorised', isValid: true, customerCode: config.customerCode,
+      clientId: config.clientId, permissions: ['ReadCustomerData', 'ReadAcquiringData', 'MakeAcquiringOperation'] }] } })
+  const access = await checkGrantedPermissions({ config, fetchImpl })
+  assert.deepEqual(access.missing, [])
+  assert.deepEqual(access.forbidden, [])
+})

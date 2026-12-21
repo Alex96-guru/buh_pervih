@@ -181,7 +181,10 @@ test('order statuses and legacy migration', { timeout: 90_000, skip: !['localhos
     })
 
     await t.test('a price-on-request order can be priced after completion; cancelled orders cannot be paid', async () => {
-      const { rows } = await testDb.query("SELECT slug FROM services WHERE price !~ '[0-9]' LIMIT 1")
+      let { rows } = await testDb.query("SELECT slug FROM services WHERE price !~ '[0-9]' LIMIT 1")
+      if (!rows[0]) {
+        ({ rows } = await testDb.query("UPDATE services SET price = 'по запросу' WHERE id = (SELECT id FROM services WHERE kind = 'service' LIMIT 1) RETURNING slug"))
+      }
       assert.ok(rows[0])
       const request = await call('/api/orders', { method: 'POST', cookie: client.cookie, body: { slug: rows[0].slug, comment: 'Need help with the documents for last year.' } })
       assert.equal(request.status, 201)

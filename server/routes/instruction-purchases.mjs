@@ -3,6 +3,9 @@ import { Router } from 'express'
 import { pool } from '../db/pool.mjs'
 import { consumeAuthLimit } from '../auth/rate-limit.mjs'
 import { confirmInstructionPayment } from '../instructions/payment.mjs'
+import { beginPayment, reconcilePayment } from '../tochka/payments.mjs'
+import { tochkaConfig } from '../tochka/client.mjs'
+import { recoveryMailConfigured, sendRecoveryEmail } from '../instructions/email.mjs'
 
 export const instructionPurchasesRouter = Router()
 
@@ -52,12 +55,63 @@ async function issueDownloadLink(purchase) {
 }
 
 instructionPurchasesRouter.get('/config', (req, res) => {
-  return res.json({ testPaymentsEnabled: testPaymentsEnabled(req) })
+  return res.json({ testPaymentsEnabled: testPaymentsEnabled(req), paymentsEnabled: tochkaConfig().enabled && process.env.TOCHKA_INSTRUCTION_PAYMENTS_ENABLED === 'true' })
+})
+
+instructionPurchasesRouter.post('/recover/request', async (req, res, next) => {
+  try {
+    if (!recoveryMailConfigured()) return res.status(503).json({ error: 'Восстановление доступа временно недоступно' })
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : ''
+    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+      return res.status(400).json({ error: 'Укажите корректный email' })
+    }
+    const ipLimit = await consumeAuthLimit('instruction-recovery-ip', req.ip, 5, 3600)
+    const emailLimit = await consumeAuthLimit('instruction-recovery-email', email, 3, 3600)
+    if (ipLimit || emailLimit) return res.status(429).json({ error: 'Попробуйте позже' })
+    const { rows } = await pool.query(`SELECT id FROM instruction_purchases
+      WHERE buyer_email = $1 AND status = 'paid' ORDER BY created_at DESC LIMIT 20`, [email])
+    for (const purchase of rows) {
+      const token = randomToken()
+      await pool.query(`INSERT INTO instruction_recovery_tokens (token_hash, purchase_id, expires_at)
+        VALUES ($1, $2, now() + interval '30 minutes')`, [digest(token), purchase.id])
+      try { await sendRecoveryEmail(email, token) }
+      catch (error) {
+        await pool.query('DELETE FROM instruction_recovery_tokens WHERE token_hash = $1', [digest(token)])
+        // Same public response for known and unknown addresses.
+      }
+    }
+    return res.status(202).json({ message: 'Если есть оплаченные инструкции, письма отправлены на этот адрес.' })
+  } catch (error) { return next(error) }
+})
+
+instructionPurchasesRouter.post('/recover/complete', async (req, res, next) => {
+  try {
+    const token = req.body?.token
+    if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) return res.status(400).json({ error: 'Некорректная ссылка' })
+    const client = await pool.connect()
+    try {
+      await client.query('BEGIN')
+      const { rows } = await client.query(`SELECT t.purchase_id FROM instruction_recovery_tokens t
+        JOIN instruction_purchases p ON p.id = t.purchase_id
+        WHERE t.token_hash = $1 AND t.expires_at > now() AND t.consumed_at IS NULL
+          AND p.status = 'paid' FOR UPDATE OF t`, [digest(token)])
+      if (!rows[0]) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Ссылка истекла или уже использована' }) }
+      const accessToken = randomToken()
+      await client.query(`UPDATE instruction_purchases SET access_token_hash = $2,
+        access_expires_at = now() + interval '7 days' WHERE id = $1`, [rows[0].purchase_id, digest(accessToken)])
+      await client.query('DELETE FROM instruction_download_tokens WHERE purchase_id = $1', [rows[0].purchase_id])
+      await client.query(`UPDATE instruction_recovery_tokens SET consumed_at = now()
+        WHERE purchase_id = $1 AND consumed_at IS NULL`, [rows[0].purchase_id])
+      await client.query('COMMIT')
+      return res.json({ accessToken })
+    } catch (error) { await client.query('ROLLBACK').catch(() => {}); throw error }
+    finally { client.release() }
+  } catch (error) { return next(error) }
 })
 
 instructionPurchasesRouter.post('/', async (req, res, next) => {
   try {
-    if (!testPaymentsEnabled(req)) return res.status(503).json({ error: 'Оплата временно недоступна' })
+    if (!testPaymentsEnabled(req) && !(tochkaConfig().enabled && process.env.TOCHKA_INSTRUCTION_PAYMENTS_ENABLED === 'true')) return res.status(503).json({ error: 'Оплата временно недоступна' })
     const retryAfter = await consumeAuthLimit('instruction-purchase-ip', req.ip, 10, 3600)
     if (retryAfter) {
       res.set('Retry-After', String(retryAfter))
@@ -95,6 +149,36 @@ instructionPurchasesRouter.get('/:token', async (req, res, next) => {
     if (!purchase) return res.status(404).json({ error: 'Покупка не найдена или ссылка истекла' })
     return res.json({ purchase: publicPurchase(purchase), testPaymentsEnabled: testPaymentsEnabled(req) })
   } catch (err) { return next(err) }
+})
+
+instructionPurchasesRouter.post('/:token/pay', async (req, res, next) => {
+  try {
+    if (!tochkaConfig().enabled || process.env.TOCHKA_INSTRUCTION_PAYMENTS_ENABLED !== 'true') return res.status(503).json({ error: 'Оплата временно недоступна' })
+    const purchase = await findPurchase(req.params.token)
+    if (!purchase) return res.status(404).json({ error: 'Покупка не найдена' })
+    const result = await beginPayment({ purchaseId: purchase.id })
+    if (result.error) return res.status(409).json({ error: 'Покупку сейчас нельзя оплатить' })
+    const payment = result.payment
+    if (result.existing && payment.status !== 'APPROVED') await reconcilePayment(payment)
+    const { rows } = await pool.query('SELECT * FROM tochka_payments WHERE id = $1', [payment.id])
+    const current = rows[0]
+    if (current.status === 'APPROVED') return res.status(409).json({ error: 'Покупка уже оплачена. Обновите страницу.' })
+    if (!current.payment_link || current.status !== 'CREATED') return res.status(409).json({ error: 'Проверяем предыдущую попытку оплаты. Обратитесь к администратору.' })
+    return res.json({ paymentUrl: current.payment_link, paymentId: current.id })
+  } catch (error) { return next(error) }
+})
+
+instructionPurchasesRouter.get('/:token/payment', async (req, res, next) => {
+  try {
+    const purchase = await findPurchase(req.params.token)
+    if (!purchase) return res.status(404).json({ error: 'Покупка не найдена' })
+    const { rows } = await pool.query(`SELECT * FROM tochka_payments
+      WHERE instruction_purchase_id = $1 ORDER BY created_at DESC LIMIT 1`, [purchase.id])
+    const payment = rows[0]
+    if (payment?.operation_id && purchase.status !== 'paid' && tochkaConfig().enabled) await reconcilePayment(payment)
+    const current = await findPurchase(req.params.token)
+    return res.json({ purchase: publicPurchase(current), paymentStatus: payment?.status || null })
+  } catch (error) { return next(error) }
 })
 
 instructionPurchasesRouter.post('/:token/test-pay', async (req, res, next) => {

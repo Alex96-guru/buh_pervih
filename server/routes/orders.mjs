@@ -3,6 +3,8 @@ import express from 'express'
 import { pool } from '../db/pool.mjs'
 import { requireAuth } from '../middleware.mjs'
 import { validatedMimeType } from '../files/validate.mjs'
+import { beginPayment, reconcilePayment } from '../tochka/payments.mjs'
+import { tochkaConfig } from '../tochka/client.mjs'
 
 const METHODS = ['card', 'sbp']
 
@@ -61,6 +63,8 @@ function notFound(res) {
 export const ordersRouter = Router()
 
 ordersRouter.use(requireAuth)
+
+ordersRouter.get('/payment-config', (_req, res) => res.json({ enabled: tochkaConfig().enabled }))
 
 ordersRouter.get('/', async (req, res, next) => {
   try {
@@ -440,8 +444,39 @@ ordersRouter.post('/:id/messages/read', async (req, res, next) => {
  * Когда подключим эквайринг, здесь будет создание платежа и ссылка на форму
  * банка, а отметку об оплате поставит уведомление от банка.
  */
+ordersRouter.get('/:id/payment', async (req, res, next) => {
+  try {
+    const order = await findOwnOrder(req.params.id, req.user.id)
+    if (!order) return notFound(res)
+    const { rows } = await pool.query(`SELECT * FROM tochka_payments
+      WHERE order_id = $1 ORDER BY created_at DESC LIMIT 1`, [order.id])
+    const payment = rows[0]
+    if (payment?.operation_id && order.status === 'awaiting_payment' && tochkaConfig().enabled) {
+      await reconcilePayment(payment)
+    }
+    const current = await findOwnOrder(order.id, req.user.id)
+    const { rows: statuses } = payment
+      ? await pool.query('SELECT status, amount, payment_method, paid_at, operation_id FROM tochka_payments WHERE id = $1', [payment.id])
+      : { rows: [] }
+    return res.json({ order: publicOrder(current), payment: statuses[0] ?? null })
+  } catch (error) { return next(error) }
+})
+
 ordersRouter.post('/:id/pay', async (req, res, next) => {
   try {
+    if (tochkaConfig().enabled) {
+      const order = await findOwnOrder(req.params.id, req.user.id)
+      if (!order) return notFound(res)
+      const result = await beginPayment({ orderId: order.id })
+      if (result.error) return res.status(409).json({ error: 'Заказ сейчас нельзя оплатить' })
+      const payment = result.payment
+      if (result.existing && payment.status !== 'APPROVED') await reconcilePayment(payment)
+      const { rows } = await pool.query('SELECT * FROM tochka_payments WHERE id = $1', [payment.id])
+      const current = rows[0]
+      if (current.status === 'APPROVED') return res.status(409).json({ error: 'Заказ уже оплачен. Обновите страницу.' })
+      if (!current.payment_link || current.status !== 'CREATED') return res.status(409).json({ error: 'Проверяем предыдущую попытку оплаты. Обратитесь к администратору.' })
+      return res.json({ paymentUrl: current.payment_link, paymentId: current.id })
+    }
     // The bank integration is not connected. Never mark a production order as paid here.
     if (process.env.NODE_ENV === 'production') {
       return res.status(403).json({ error: 'Онлайн-оплата временно недоступна' })
