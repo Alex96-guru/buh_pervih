@@ -2,8 +2,9 @@ import { getChildConsents, getConsents, tochkaConfig } from './client.mjs'
 
 const REQUIRED = ['ReadCustomerData', 'ReadAcquiringData', 'MakeAcquiringOperation']
 const OPTIONAL = ['ManageWebhookData']
+const BUSINESS_ACCOUNT_READ = ['ReadAccountsBasic', 'ReadAccountsDetail']
 const FORBIDDEN = ['CreatePaymentForSign', 'CreatePaymentOrder', 'CreatePaymentForSignMcp']
-const ALLOWED = new Set([...REQUIRED, ...OPTIONAL])
+const ALLOWED = new Set([...REQUIRED, ...OPTIONAL, ...BUSINESS_ACCOUNT_READ])
 
 export function assessPermissions(consents, config = tochkaConfig()) {
   const active = consents.filter((item) => item.status === 'Authorised' && item.isValid === true &&
@@ -13,6 +14,7 @@ export function assessPermissions(consents, config = tochkaConfig()) {
   const allPermissions = [...new Set(active.flatMap((item) => item.permissions || []))].sort()
   return { permissions, missing: REQUIRED.filter((item) => !permissions.includes(item)),
     hasWebhookPermission: permissions.includes(OPTIONAL[0]),
+    hasBusinessAccountRead: BUSINESS_ACCOUNT_READ.some((item) => permissions.includes(item)),
     forbidden: FORBIDDEN.filter((item) => allPermissions.includes(item)),
     unexpected: allPermissions.filter((item) => !ALLOWED.has(item)),
     nonTargetPermissions: active.some((item) => item.customerCode !== config.customerCode &&

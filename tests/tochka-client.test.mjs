@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { generateKeyPairSync, sign } from 'node:crypto'
 import test from 'node:test'
 import { createReceiptPayment, getCustomers, getRetailers, getPaymentOperation, getPaymentOperations, parseVerifiedWebhook, receiptItem, receiptPaymentBody, tochkaConfig, verifiedPaymentFields } from '../server/tochka/client.mjs'
-import { discoverBankIdentity, verifyBankIdentity } from '../server/tochka/identity.mjs'
+import { checkAccessibleAccounts, discoverBankIdentity, verifyAccessibleAccounts, verifyBankIdentity } from '../server/tochka/identity.mjs'
 import { operationMatchesPayment } from '../server/tochka/payments.mjs'
 import { sendRecoveryEmail } from '../server/instructions/email.mjs'
 import { assessPermissions, checkGrantedPermissions } from '../server/tochka/permissions.mjs'
@@ -128,6 +128,26 @@ test('identity discovery accepts personal customer metadata but stops before ret
   assert.equal(retailerCalls, 2)
 })
 
+test('account preflight accepts only one complete page of target business accounts', async () => {
+  const target = '300000092'
+  const response = { Data: { Account: [{ customerCode: target, accountType: 'Business' }] },
+    Meta: { totalPages: 1 } }
+  assert.equal(verifyAccessibleAccounts(response, target), 1)
+  const config = { baseUrl: 'https://bank.example.test/uapi', token: 'test-token', customerCode: target }
+  assert.equal(await checkAccessibleAccounts({ config, fetchImpl: async (url) => {
+    assert.equal(url, 'https://bank.example.test/uapi/open-banking/v1.0/accounts')
+    return Response.json(response)
+  } }), 1)
+  for (const account of [
+    { customerCode: target, accountType: 'Personal' },
+    { customerCode: '300000093', accountType: 'Business' },
+    { customerCode: target },
+  ]) {
+    assert.throws(() => verifyAccessibleAccounts({ ...response, Data: { Account: [account] } }, target))
+  }
+  assert.throws(() => verifyAccessibleAccounts({ ...response, Meta: { totalPages: 2 } }, target))
+})
+
 test('recovery email sends only to configured recipient through mail API', async () => {
   let sent
   await sendRecoveryEmail('buyer@example.test', 'token', { env: {
@@ -161,8 +181,12 @@ test('personal customer metadata does not imply account access, but account or t
   assert.deepEqual(limited.unexpected, [])
   assert.equal(limited.nonTargetPermissions, false)
   const accountAccess = assessPermissions([target, { ...personal, permissions: ['ReadCustomerData', 'ReadAccountsBasic'] }], config)
-  assert.deepEqual(accountAccess.unexpected, ['ReadAccountsBasic'])
+  assert.deepEqual(accountAccess.unexpected, [])
   assert.equal(accountAccess.nonTargetPermissions, true)
+  const targetAccounts = assessPermissions([{ ...target, permissions: [...target.permissions, 'ReadAccountsBasic', 'ReadAccountsDetail'] }, personal], config)
+  assert.equal(targetAccounts.hasBusinessAccountRead, true)
+  assert.equal(targetAccounts.nonTargetPermissions, false)
+  assert.deepEqual(targetAccounts.unexpected, [])
   const transferAccess = assessPermissions([target, { ...personal, permissions: ['CreatePaymentOrder'] }], config)
   assert.deepEqual(transferAccess.forbidden, ['CreatePaymentOrder'])
 })

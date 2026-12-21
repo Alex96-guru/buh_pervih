@@ -72,6 +72,10 @@ export async function getCustomers(options = {}) {
   return tochkaRequest('/open-banking/v1.0/customers', options)
 }
 
+export async function getAccounts(options = {}) {
+  return tochkaRequest('/open-banking/v1.0/accounts', options)
+}
+
 export async function getRetailers(customerCode, options = {}) {
   if (!/^\d{9}$/.test(customerCode)) throw new Error('Invalid customer code')
   return tochkaRequest(`/acquiring/v1.0/retailers?customerCode=${customerCode}`, options)

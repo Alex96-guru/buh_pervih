@@ -1,4 +1,4 @@
-import { getCustomers, getRetailers, tochkaConfig } from './client.mjs'
+import { getAccounts, getCustomers, getRetailers, tochkaConfig } from './client.mjs'
 
 export const EXPECTED_INN = '5981014378'
 export const EXPECTED_NAME = 'ООО ЦБО БУХГАЛТЕРИЯ ПЕРВЫХ'
@@ -42,6 +42,22 @@ export function verifyBankIdentity(customersResponse, retailersResponse, config 
     throw new Error('Retailer identity mismatch: stop configuration')
   }
   return { customerCode: customer.customerCode, merchantId: active[0].merchantId }
+}
+
+export function verifyAccessibleAccounts(accountsResponse, customerCode) {
+  const accounts = list(accountsResponse, 'Account')
+  // Do not assume the first page represents every account the token can read.
+  if (accountsResponse?.Meta?.totalPages !== 1 || accounts.some((account) =>
+    account.accountType !== 'Business' || account.customerCode !== customerCode)) {
+    throw new Error('Personal or other company account access: stop configuration')
+  }
+  return accounts.length
+}
+
+export async function checkAccessibleAccounts(options = {}) {
+  const config = options.config || tochkaConfig()
+  if (!config.customerCode) throw new Error('Bank identifiers are missing')
+  return verifyAccessibleAccounts(await getAccounts(options), config.customerCode)
 }
 
 export async function discoverBankIdentity(options = {}) {
