@@ -50,7 +50,9 @@ test('mock bank API covers identity, receipt creation, list and operation status
   const config = { ...tochkaConfig({ TOCHKA_API_BASE_URL: 'https://bank.example.test/uapi' }),
     token: 'test-token', customerCode: '300000092', merchantId: '200000000001056' }
   const customer = { customerCode: config.customerCode, customerType: 'Business',
-    taxCode: '5981014378', fullName: 'ООО «ЦБО Бухгалтерия Первых»' }
+    taxCode: '5981014378',
+    fullName: 'ОБЩЕСТВО С ОГРАНИЧЕННОЙ ОТВЕТСТВЕННОСТЬЮ "ЦЕНТР БУХГАЛТЕРСКОГО ОБСЛУЖИВАНИЯ "БУХГАЛТЕРИЯ ПЕРВЫХ"',
+    shortName: 'ООО "ЦБО "БУХГАЛТЕРИЯ ПЕРВЫХ"' }
   const retailer = { customerCode: config.customerCode, merchantId: config.merchantId, status: 'REG', isActive: true }
   const operation = { customerCode: config.customerCode, merchantId: config.merchantId,
     paymentLinkId: 'bp-1', operationId: 'op-1', amount: '250.00', status: 'CREATED', paymentType: 'card' }
@@ -87,6 +89,8 @@ test('mock bank API covers identity, receipt creation, list and operation status
     { customerCode: config.customerCode, merchantId: config.merchantId })
   assert.throws(() => verifyBankIdentity({ Data: { Customer: [customer, { ...customer, customerCode: '300000093' }] } },
     { Data: { Retailer: [retailer] } }, config))
+  assert.throws(() => verifyBankIdentity({ Data: { Customer: [{ ...customer, shortName: 'Другая компания' }] } },
+    { Data: { Retailer: [retailer] } }, config))
   assert.throws(() => verifyBankIdentity({ Data: { Customer: [customer] } },
     { Data: { Retailer: [{ ...retailer, isActive: false }] } }, config))
 })
@@ -94,7 +98,8 @@ test('mock bank API covers identity, receipt creation, list and operation status
 test('identity discovery accepts personal customer metadata but stops before retailer lookup on foreign business', async () => {
   const config = { baseUrl: 'https://bank.example.test/uapi', token: 'test-token' }
   const customer = { customerCode: '300000092', customerType: 'Business', taxCode: '5981014378',
-    fullName: 'ООО «ЦБО Бухгалтерия Первых»' }
+    fullName: 'ОБЩЕСТВО С ОГРАНИЧЕННОЙ ОТВЕТСТВЕННОСТЬЮ "ЦЕНТР БУХГАЛТЕРСКОГО ОБСЛУЖИВАНИЯ "БУХГАЛТЕРИЯ ПЕРВЫХ"',
+    shortName: 'ООО "ЦБО "БУХГАЛТЕРИЯ ПЕРВЫХ"' }
   let retailerCalls = 0
   const fetchImpl = async (url) => {
     if (url.endsWith('/customers')) return Response.json({ Data: { Customer: [customer] } })

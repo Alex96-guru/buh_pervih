@@ -65,7 +65,9 @@ test('mocked bank: order, guest purchase, webhook, recovery and guarded download
     assert.ok(url.startsWith('https://bank.mock/uapi/'))
     assert.equal(init.headers.Authorization, 'Bearer mock-token')
     if (url.endsWith('/open-banking/v1.0/customers')) return Response.json({ Data: { Customer: [{
-      customerCode, customerType: 'Business', taxCode: '5981014378', fullName: 'ООО «ЦБО Бухгалтерия Первых»',
+      customerCode, customerType: 'Business', taxCode: '5981014378',
+      fullName: 'ОБЩЕСТВО С ОГРАНИЧЕННОЙ ОТВЕТСТВЕННОСТЬЮ "ЦЕНТР БУХГАЛТЕРСКОГО ОБСЛУЖИВАНИЯ "БУХГАЛТЕРИЯ ПЕРВЫХ"',
+      shortName: 'ООО "ЦБО "БУХГАЛТЕРИЯ ПЕРВЫХ"',
     }] } })
     if (url.includes('/retailers?')) return Response.json({ Data: { Retailer: [{ customerCode, merchantId, status: 'REG', isActive: true }] } })
     if (url.endsWith('/payments_with_receipt')) {

@@ -2,6 +2,7 @@ import { getCustomers, getRetailers, tochkaConfig } from './client.mjs'
 
 export const EXPECTED_INN = '5981014378'
 export const EXPECTED_NAME = 'ООО ЦБО БУХГАЛТЕРИЯ ПЕРВЫХ'
+export const EXPECTED_FULL_NAME = 'ООО ЦЕНТР БУХГАЛТЕРСКОГО ОБСЛУЖИВАНИЯ БУХГАЛТЕРИЯ ПЕРВЫХ'
 
 const normalizeName = (value) => String(value || '').replace(/[«»".]/g, '').replace(/\s+/g, ' ').trim().toUpperCase()
   .replace(/^ОБЩЕСТВО С ОГРАНИЧЕННОЙ ОТВЕТСТВЕННОСТЬЮ /, 'ООО ')
@@ -15,7 +16,8 @@ function expectedCustomer(customers) {
   }
   const customer = businesses[0]
   if (customer.taxCode !== EXPECTED_INN ||
-      normalizeName(customer.fullName) !== EXPECTED_NAME || !/^\d{9}$/.test(customer.customerCode)) {
+      normalizeName(customer.fullName) !== EXPECTED_FULL_NAME ||
+      normalizeName(customer.shortName) !== EXPECTED_NAME || !/^\d{9}$/.test(customer.customerCode)) {
     throw new Error('Customer identity mismatch: stop configuration')
   }
   return customer
