@@ -7,9 +7,14 @@ const normalizeName = (value) => String(value || '').replace(/[«»".]/g, '').re
   .replace(/^ОБЩЕСТВО С ОГРАНИЧЕННОЙ ОТВЕТСТВЕННОСТЬЮ /, 'ООО ')
 
 function expectedCustomer(customers) {
-  if (customers.length !== 1) throw new Error('Unexpected customer access: stop configuration')
-  const customer = customers[0]
-  if (customer.customerType !== 'Business' || customer.taxCode !== EXPECTED_INN ||
+  // Get Customers List can include a Personal customer record. That record is
+  // not evidence that the token can read personal bank accounts.
+  const businesses = customers.filter((item) => item.customerType === 'Business')
+  if (businesses.length !== 1 || customers.some((item) => !['Business', 'Personal'].includes(item.customerType))) {
+    throw new Error('Unexpected business customer access: stop configuration')
+  }
+  const customer = businesses[0]
+  if (customer.taxCode !== EXPECTED_INN ||
       normalizeName(customer.fullName) !== EXPECTED_NAME || !/^\d{9}$/.test(customer.customerCode)) {
     throw new Error('Customer identity mismatch: stop configuration')
   }
@@ -57,7 +62,7 @@ export async function checkBankIdentity(options = {}) {
   const config = options.config || tochkaConfig()
   if (!config.customerCode || !config.merchantId) throw new Error('Bank identifiers are missing')
   const customers = await getCustomers(options)
-  // Stop before requesting retailers if access includes another company or personal account.
+  // Stop before requesting retailers if access includes another business.
   expectedCustomer(list(customers, 'Customer'))
   const retailers = await getRetailers(config.customerCode, options)
   return verifyBankIdentity(customers, retailers, config)

@@ -3,14 +3,20 @@ import { getChildConsents, getConsents, tochkaConfig } from './client.mjs'
 const REQUIRED = ['ReadCustomerData', 'ReadAcquiringData', 'MakeAcquiringOperation']
 const OPTIONAL = ['ManageWebhookData']
 const FORBIDDEN = ['CreatePaymentForSign', 'CreatePaymentOrder', 'CreatePaymentForSignMcp']
+const ALLOWED = new Set([...REQUIRED, ...OPTIONAL])
 
 export function assessPermissions(consents, config = tochkaConfig()) {
   const active = consents.filter((item) => item.status === 'Authorised' && item.isValid === true &&
-    item.customerCode === config.customerCode && item.clientId === config.clientId)
-  const permissions = [...new Set(active.flatMap((item) => item.permissions || []))].sort()
+    item.clientId === config.clientId)
+  const target = active.filter((item) => item.customerCode === config.customerCode)
+  const permissions = [...new Set(target.flatMap((item) => item.permissions || []))].sort()
+  const allPermissions = [...new Set(active.flatMap((item) => item.permissions || []))].sort()
   return { permissions, missing: REQUIRED.filter((item) => !permissions.includes(item)),
     hasWebhookPermission: permissions.includes(OPTIONAL[0]),
-    forbidden: FORBIDDEN.filter((item) => permissions.includes(item)) }
+    forbidden: FORBIDDEN.filter((item) => allPermissions.includes(item)),
+    unexpected: allPermissions.filter((item) => !ALLOWED.has(item)),
+    nonTargetPermissions: active.some((item) => item.customerCode !== config.customerCode &&
+      (item.permissions || []).some((permission) => permission !== 'ReadCustomerData')) }
 }
 
 export async function checkGrantedPermissions(options = {}) {

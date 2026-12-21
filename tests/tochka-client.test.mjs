@@ -82,13 +82,16 @@ test('mock bank API covers identity, receipt creation, list and operation status
   assert.equal(calls.length, 5)
   assert.equal(operationMatchesPayment(operation, { operation_id: 'op-1', payment_link_id: 'bp-1', amount: '250.00' }, config), true)
   assert.equal(operationMatchesPayment({ ...operation, amount: '249.00' }, { operation_id: 'op-1', payment_link_id: 'bp-1', amount: '250.00' }, config), false)
-  assert.throws(() => verifyBankIdentity({ Data: { Customer: [customer, { customerType: 'Personal' }] } },
+  assert.deepEqual(verifyBankIdentity({ Data: { Customer: [customer, { customerType: 'Personal' }] } },
+    { Data: { Retailer: [retailer] } }, config),
+    { customerCode: config.customerCode, merchantId: config.merchantId })
+  assert.throws(() => verifyBankIdentity({ Data: { Customer: [customer, { ...customer, customerCode: '300000093' }] } },
     { Data: { Retailer: [retailer] } }, config))
   assert.throws(() => verifyBankIdentity({ Data: { Customer: [customer] } },
     { Data: { Retailer: [{ ...retailer, isActive: false }] } }, config))
 })
 
-test('identity discovery stops before retailer lookup on foreign or personal access', async () => {
+test('identity discovery accepts personal customer metadata but stops before retailer lookup on foreign business', async () => {
   const config = { baseUrl: 'https://bank.example.test/uapi', token: 'test-token' }
   const customer = { customerCode: '300000092', customerType: 'Business', taxCode: '5981014378',
     fullName: 'ООО «ЦБО Бухгалтерия Первых»' }
@@ -102,13 +105,22 @@ test('identity discovery stops before retailer lookup on foreign or personal acc
   assert.deepEqual(await discoverBankIdentity({ config, fetchImpl }),
     { customerCode: '300000092', merchantId: '200000000001056' })
   assert.equal(retailerCalls, 1)
-  const foreignFetch = async (url) => {
+  const personalFetch = async (url) => {
     if (url.endsWith('/customers')) return Response.json({ Data: { Customer: [customer, { customerType: 'Personal' }] } })
+    retailerCalls++
+    return Response.json({ Data: { Retailer: [{ customerCode: customer.customerCode,
+      merchantId: '200000000001056', status: 'REG', isActive: true }] } })
+  }
+  assert.deepEqual(await discoverBankIdentity({ config, fetchImpl: personalFetch }),
+    { customerCode: '300000092', merchantId: '200000000001056' })
+  assert.equal(retailerCalls, 2)
+  const foreignFetch = async (url) => {
+    if (url.endsWith('/customers')) return Response.json({ Data: { Customer: [customer, { ...customer, customerCode: '300000093' }] } })
     retailerCalls++
     throw new Error('Retailers must not be queried')
   }
   await assert.rejects(() => discoverBankIdentity({ config, fetchImpl: foreignFetch }))
-  assert.equal(retailerCalls, 1)
+  assert.equal(retailerCalls, 2)
 })
 
 test('recovery email sends only to configured recipient through mail API', async () => {
@@ -132,6 +144,22 @@ test('granted permissions reject outgoing transfer rights', () => {
   assert.deepEqual(access.missing, [])
   assert.deepEqual(access.forbidden, ['CreatePaymentOrder'])
   assert.equal(access.hasWebhookPermission, false)
+})
+
+test('personal customer metadata does not imply account access, but account or transfer permissions are blocked', () => {
+  const config = { customerCode: '300000092', clientId: 'site-client' }
+  const target = { status: 'Authorised', isValid: true, ...config,
+    permissions: ['ReadCustomerData', 'ReadAcquiringData', 'MakeAcquiringOperation'] }
+  const personal = { ...target, customerCode: '300000091', permissions: ['ReadCustomerData'] }
+  const limited = assessPermissions([target, personal], config)
+  assert.deepEqual(limited.missing, [])
+  assert.deepEqual(limited.unexpected, [])
+  assert.equal(limited.nonTargetPermissions, false)
+  const accountAccess = assessPermissions([target, { ...personal, permissions: ['ReadCustomerData', 'ReadAccountsBasic'] }], config)
+  assert.deepEqual(accountAccess.unexpected, ['ReadAccountsBasic'])
+  assert.equal(accountAccess.nonTargetPermissions, true)
+  const transferAccess = assessPermissions([target, { ...personal, permissions: ['CreatePaymentOrder'] }], config)
+  assert.deepEqual(transferAccess.forbidden, ['CreatePaymentOrder'])
 })
 
 test('permission preflight reads parent and child consent responses', async () => {
