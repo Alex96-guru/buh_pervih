@@ -164,6 +164,11 @@ test('recovery email sends only to configured recipient through mail API', async
   assert.equal(sent.message.track_links, 0)
   assert.match(sent.message.body.plaintext, /#token=token/)
   await assert.rejects(() => sendRecoveryEmail('buyer@example.test', 'token', { env: {} }))
+  await assert.rejects(() => sendRecoveryEmail('buyer@example.test', 'token', {
+    env: { MAIL_PROVIDER: 'unisender_go', UNISENDER_GO_API_KEY: 'test-key',
+      UNISENDER_GO_TRACK_LINKS_DISABLED: 'true', MAIL_FROM: 'noreply@example.test', APP_ORIGIN: 'https://site.test' },
+    fetchImpl: async () => Response.json({ status: 'success', failed_emails: { 'buyer@example.test': 'unsubscribed' } }),
+  }), /recipient was not accepted/)
 })
 
 test('granted permissions reject outgoing transfer rights', () => {
