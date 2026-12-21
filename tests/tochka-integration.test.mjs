@@ -2,10 +2,13 @@ import 'dotenv/config'
 import assert from 'node:assert/strict'
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto'
 import { createServer } from 'node:net'
-import { readFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rmdir, unlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import test from 'node:test'
 import pg from 'pg'
+import nodemailer from 'nodemailer'
 
 const databaseUrl = process.env.DATABASE_URL
 const localDb = databaseUrl && ['localhost', '127.0.0.1'].includes(new URL(databaseUrl).hostname)
@@ -37,9 +40,20 @@ test('mocked bank: order, guest purchase, webhook, recovery and guarded download
   const jwk = publicKey.export({ format: 'jwk' })
   const operations = new Map()
   const emails = []
+  const mailDir = await mkdtemp(join(tmpdir(), 'buh-bank-smtp-'))
+  const mailCredential = join(mailDir, 'smtp-password')
+  await writeFile(mailCredential, 'mock-smtp-password', { mode: 0o600 })
   let loseCreateResponse = false
   let listUnavailable = false
   const originalFetch = globalThis.fetch
+  const originalCreateTransport = nodemailer.createTransport
+  nodemailer.createTransport = () => ({
+    async sendMail(message) {
+      emails.push(message)
+      return { accepted: [message.to], rejected: [], messageId: `mock-${emails.length}` }
+    },
+    close() {},
+  })
   let app
   process.env.DATABASE_URL = testUrl.toString()
   process.env.APP_ORIGIN = origin
@@ -52,20 +66,19 @@ test('mocked bank: order, guest purchase, webhook, recovery and guarded download
   process.env.TOCHKA_CUSTOMER_CODE = customerCode
   process.env.TOCHKA_MERCHANT_ID = merchantId
   process.env.TOCHKA_API_BASE_URL = 'https://bank.mock/uapi'
-  process.env.MAIL_PROVIDER = 'unisender_go'
-  process.env.UNISENDER_GO_API_KEY = 'mock-mail-key'
-  process.env.UNISENDER_GO_TRACK_LINKS_DISABLED = 'true'
-  process.env.MAIL_FROM = 'noreply@site.test'
+  process.env.MAIL_PROVIDER = 'smtp'
+  process.env.MAIL_DELIVERY_ENABLED = 'true'
+  process.env.SMTP_HOST = 'smtp.yandex.ru'
+  process.env.SMTP_PORT = '465'
+  process.env.SMTP_SECURE = 'true'
+  process.env.SMTP_USER = 'Buhpervih@yandex.ru'
+  process.env.SMTP_PASSWORD_FILE = mailCredential
+  process.env.MAIL_FROM = 'Бухгалтерия Первых <Buhpervih@yandex.ru>'
   process.env.OLGA_NOTIFICATION_EMAIL = 'olga@example.test'
   globalThis.fetch = async (input, init = {}) => {
     const url = String(input)
     if (url.startsWith(base)) return originalFetch(input, init)
     if (url === 'https://enter.tochka.com/doc/openapi/static/keys/public') return Response.json(jwk)
-    if (url === 'https://goapi.unisender.ru/ru/transactional/api/v1/email/send.json') {
-      const message = JSON.parse(init.body).message
-      emails.push(message)
-      return Response.json({ status: 'success', job_id: `email-${emails.length}`, emails: message.recipients.map(({ email }) => email) })
-    }
     assert.ok(url.startsWith('https://bank.mock/uapi/'))
     assert.equal(init.headers.Authorization, 'Bearer mock-token')
     if (url.endsWith('/open-banking/v1.0/customers')) return Response.json({ Data: { Customer: [{
@@ -216,8 +229,8 @@ test('mocked bank: order, guest purchase, webhook, recovery and guarded download
     assert.equal((await call('/api/instruction-purchases/recover/request', { method: 'POST', body: { email: 'missing@example.test' } })).status, 202)
     const recoveryEmails = emails.filter((message) => message.subject.startsWith('Доступ'))
     assert.equal(recoveryEmails.length, 1)
-    assert.equal(recoveryEmails[0].track_links, 0)
-    const recoveryToken = new URL(recoveryEmails[0].body.plaintext.match(/https:\/\/\S+/)[0]).hash.split('=')[1]
+    assert.equal(recoveryEmails[0].to, 'buyer@example.test')
+    const recoveryToken = new URL(recoveryEmails[0].text.match(/https:\/\/\S+/)[0]).hash.split('=')[1]
     const completed = await call('/api/instruction-purchases/recover/complete', { method: 'POST', body: { token: recoveryToken } })
     assert.equal(completed.status, 200)
     assert.equal((await call('/api/instruction-purchases/recover/complete', { method: 'POST', body: { token: recoveryToken } })).status, 404)
@@ -241,6 +254,9 @@ test('mocked bank: order, guest purchase, webhook, recovery and guarded download
     assert.match(successPage.headers.get('x-robots-tag'), /noindex/)
     assert.match(failPage.headers.get('x-robots-tag'), /noindex/)
   } finally {
+    nodemailer.createTransport = originalCreateTransport
+    await unlink(mailCredential)
+    await rmdir(mailDir)
     if (app) await new Promise((resolve) => app.server.close(resolve))
     const { pool } = await import('../server/db/pool.mjs')
     await pool.end()

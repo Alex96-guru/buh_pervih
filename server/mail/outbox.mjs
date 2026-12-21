@@ -23,8 +23,10 @@ export async function processMailOutbox({ db = pool, env = process.env, send = s
     const { rows: orders } = await db.query(`SELECT o.number, o.service_title, o.status,
       u.email FROM orders o JOIN users u ON u.id = o.user_id WHERE o.id = $1`, [event.order_id])
     const order = orders[0]
+    const deliveryStart = Date.parse(env.MAIL_DELIVERY_START_AT || '')
     // Drop superseded status events and old notifications queued before mail was configured.
     if (!order || (event.kind === 'order_status' && order.status !== event.status) ||
+        (Number.isFinite(deliveryStart) && new Date(event.created_at).getTime() < deliveryStart) ||
         Date.now() - new Date(event.created_at).getTime() > 86400000) {
       await db.query('UPDATE mail_outbox SET sent_at = now(), leased_until = NULL WHERE id = $1', [event.id])
       return true
