@@ -1,0 +1,16 @@
+[Unit]
+Description=Clean expired temporary data for Buhgalteriya Pervih
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=buhapp
+Group=buhapp
+WorkingDirectory=/opt/buh-pervih
+EnvironmentFile=/etc/buh-pervih/app.env
+ExecStart=/usr/bin/node server/db/run-cleanup.mjs
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true

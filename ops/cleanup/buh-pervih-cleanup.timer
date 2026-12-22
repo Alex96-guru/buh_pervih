@@ -1,0 +1,11 @@
+[Unit]
+Description=Hourly cleanup of expired temporary data
+
+[Timer]
+OnCalendar=hourly
+AccuracySec=1min
+Persistent=true
+Unit=buh-pervih-cleanup.service
+
+[Install]
+WantedBy=timers.target
