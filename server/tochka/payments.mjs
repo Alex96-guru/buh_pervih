@@ -6,7 +6,7 @@ import { controlPurchaseAllowed, instructionPaymentsOpen, orderPaymentsOpen } fr
 export function operationMatchesPayment(operation, payment, config = tochkaConfig()) {
   return operation?.paymentLinkId === payment.payment_link_id &&
     operation?.customerCode === config.customerCode && operation?.merchantId === config.merchantId &&
-    /^\d+\.\d{2}$/.test(String(operation?.amount)) && Number(operation.amount) === Number(payment.amount) &&
+    /^\d+(?:\.\d{1,2})?$/.test(String(operation?.amount)) && Number(operation.amount) === Number(payment.amount) &&
     typeof operation.operationId === 'string' && /^[\w-]{1,100}$/.test(operation.operationId)
 }
 

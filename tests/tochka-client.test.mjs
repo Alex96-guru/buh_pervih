@@ -61,6 +61,8 @@ test('bank confirmation must match operation, link, merchant, customer and amoun
   const data = { status: 'APPROVED', operationId: 'op-1', paymentLinkId: 'bp-1',
     merchantId: config.merchantId, customerCode: config.customerCode, amount: '250.00', paymentType: 'card' }
   assert.deepEqual(verifiedPaymentFields(data, payment, config), { method: 'card' })
+  assert.deepEqual(verifiedPaymentFields({ ...data, amount: 250 }, payment, config), { method: 'card' })
+  assert.equal(verifiedPaymentFields({ ...data, amount: 250.001 }, payment, config), null)
   for (const field of ['status', 'operationId', 'paymentLinkId', 'merchantId', 'customerCode', 'amount']) {
     assert.equal(verifiedPaymentFields({ ...data, [field]: 'wrong' }, payment, config), null)
   }
@@ -103,6 +105,7 @@ test('mock bank API covers identity, receipt creation, list and operation status
   assert.equal((await getPaymentOperation('op-1', options)).Data.Operation[0].status, 'CREATED')
   assert.equal(calls.length, 5)
   assert.equal(operationMatchesPayment(operation, { operation_id: 'op-1', payment_link_id: 'bp-1', amount: '250.00' }, config), true)
+  assert.equal(operationMatchesPayment({ ...operation, amount: 250 }, { operation_id: 'op-1', payment_link_id: 'bp-1', amount: '250.00' }, config), true)
   assert.equal(operationMatchesPayment({ ...operation, amount: '249.00' }, { operation_id: 'op-1', payment_link_id: 'bp-1', amount: '250.00' }, config), false)
   assert.deepEqual(verifyBankIdentity({ Data: { Customer: [customer, { customerType: 'Personal' }] } },
     { Data: { Retailer: [retailer] } }, config),

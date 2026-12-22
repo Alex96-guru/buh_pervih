@@ -13,8 +13,12 @@ export function PaymentResultPage({ failed = false }: { failed?: boolean }) {
   const [error, setError] = useState('')
 
   useEffect(() => {
+    if (state === 'paid') return
     let active = true
+    let checking = false
     async function check() {
+      if (checking) return
+      checking = true
       try {
         if (orderId) {
           const result = await api.orderPayment(orderId)
@@ -24,16 +28,18 @@ export function PaymentResultPage({ failed = false }: { failed?: boolean }) {
           if (!token) { if (active) setError('Откройте покупку в том же браузере, где оформляли заказ.'); return }
           const result = await api.instructionPurchasePayment(token)
           if (result.purchase.status === 'paid') {
+            if (!active) return
             const link = await api.instructionDownloadLink(token)
             if (active) { setDownload(link.download.url); setState('paid') }
           } else if (active) setState(failed ? 'failed' : 'checking')
         } else if (active) setError('Заказ не указан.')
       } catch { if (active) setError('Не удалось проверить оплату. Повторите проверку позже.') }
+      finally { checking = false }
     }
     void check()
     const timer = window.setInterval(() => void check(), 5000)
     return () => { active = false; window.clearInterval(timer) }
-  }, [orderId, purchaseId, failed])
+  }, [orderId, purchaseId, failed, state])
 
   return <div className="min-h-screen bg-[var(--page-bg)]">
     <Header />

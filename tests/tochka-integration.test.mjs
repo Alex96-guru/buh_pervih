@@ -102,10 +102,13 @@ test('mocked bank: order, guest purchase, webhook, recovery and guarded download
     }
     if (url.includes('/payments?')) {
       if (listUnavailable) throw new Error('simulated bank outage')
-      return Response.json({ Data: { Operation: [...operations.values()] }, Meta: { totalPages: 1 } })
+      return Response.json({ Data: { Operation: [...operations.values()].map((item) =>
+        ({ ...item, amount: Number(item.amount) })) }, Meta: { totalPages: 1 } })
     }
     const operationId = url.split('/').at(-1)
-    if (operations.has(operationId)) return Response.json({ Data: { Operation: [operations.get(operationId)] } })
+    if (operations.has(operationId)) return Response.json({ Data: { Operation: [
+      { ...operations.get(operationId), amount: Number(operations.get(operationId).amount) },
+    ] } })
     throw new Error(`Unexpected mocked bank URL ${url}`)
   }
   const call = async (path, { method = 'GET', body, cookie, headers = {} } = {}) => {

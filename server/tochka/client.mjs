@@ -122,7 +122,7 @@ export function verifiedPaymentFields(data, payment, config = tochkaConfig()) {
       data?.paymentLinkId !== payment.payment_link_id ||
       data?.merchantId !== config.merchantId ||
       data?.customerCode !== config.customerCode ||
-      !/^\d+\.\d{2}$/.test(String(data?.amount)) ||
+      !/^\d+(?:\.\d{1,2})?$/.test(String(data?.amount)) ||
       Number(data.amount) !== Number(payment.amount)) return null
   return { method: ['card', 'sbp'].includes(data.paymentType) ? data.paymentType : null }
 }
