@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { generateKeyPairSync, sign } from 'node:crypto'
 import test from 'node:test'
 import { createReceiptPayment, getCustomers, getRetailers, getPaymentOperation, getPaymentOperations, parseVerifiedWebhook, receiptItem, receiptPaymentBody, tochkaConfig, verifiedPaymentFields } from '../server/tochka/client.mjs'
-import { controlPurchaseAllowed, instructionPaymentAvailable, instructionPaymentsOpen, orderPaymentsOpen } from '../server/tochka/availability.mjs'
+import { controlOrderAllowed, controlPurchaseAllowed, instructionPaymentAvailable, instructionPaymentsOpen, orderPaymentAvailable, orderPaymentsOpen } from '../server/tochka/availability.mjs'
 
 test('payment switches are independent and control mode requires an admin and fixed email', () => {
   const env = { TOCHKA_PAYMENTS_ENABLED: 'true', TOCHKA_ORDER_PAYMENTS_ENABLED: 'false',
@@ -21,6 +21,22 @@ test('payment switches are independent and control mode requires an admin and fi
     { ...env, TOCHKA_INSTRUCTION_PAYMENTS_ENABLED: 'true' }), false)
   assert.equal(instructionPaymentAvailable({ role: 'admin' }, undefined,
     { ...env, TOCHKA_PAYMENTS_ENABLED: 'false' }), false)
+})
+
+test('one-order control payment is limited to its owner and exact order ID', () => {
+  const id = '1c87d407-2022-4c64-9e90-daa22015117d'
+  const order = { id, user_id: 'client-1' }
+  const owner = { id: 'client-1', role: 'client' }
+  const env = { TOCHKA_PAYMENTS_ENABLED: 'true', TOCHKA_ORDER_PAYMENTS_ENABLED: 'false',
+    TOCHKA_CONTROL_ORDER_ENABLED: 'true', TOCHKA_CONTROL_ORDER_ID: id }
+  assert.equal(orderPaymentAvailable(owner, order, env), true)
+  assert.equal(controlOrderAllowed({ id: 'client-2', role: 'client' }, order, env), false)
+  assert.equal(controlOrderAllowed({ id: 'client-1', role: 'admin' }, order, env), false)
+  assert.equal(controlOrderAllowed(owner, { ...order, id: '692d9532-5979-4105-af8d-fd62b5f27e18' }, env), false)
+  assert.equal(controlOrderAllowed(owner, order, { ...env, TOCHKA_PAYMENTS_ENABLED: 'false' }), false)
+  assert.equal(controlOrderAllowed(owner, order, { ...env, TOCHKA_CONTROL_ORDER_ID: 'not-a-uuid' }), false)
+  assert.equal(controlOrderAllowed(owner, order, { ...env, TOCHKA_ORDER_PAYMENTS_ENABLED: 'true' }), false)
+  assert.equal(orderPaymentAvailable(owner, order, { ...env, TOCHKA_ORDER_PAYMENTS_ENABLED: 'true' }), true)
 })
 import { checkAccessibleAccounts, discoverBankIdentity, verifyAccessibleAccounts, verifyBankIdentity } from '../server/tochka/identity.mjs'
 import { operationMatchesPayment } from '../server/tochka/payments.mjs'

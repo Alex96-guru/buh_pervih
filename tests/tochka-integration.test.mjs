@@ -61,6 +61,8 @@ test('mocked bank: order, guest purchase, webhook, recovery and guarded download
   process.env.NODE_ENV = 'test'
   process.env.TOCHKA_PAYMENTS_ENABLED = 'true'
   process.env.TOCHKA_ORDER_PAYMENTS_ENABLED = 'true'
+  process.env.TOCHKA_CONTROL_ORDER_ENABLED = 'false'
+  process.env.TOCHKA_CONTROL_ORDER_ID = ''
   process.env.TOCHKA_INSTRUCTION_PAYMENTS_ENABLED = 'true'
   process.env.TOCHKA_JWT_TOKEN = 'mock-token'
   process.env.TOCHKA_CLIENT_ID = 'mock-client'
@@ -271,11 +273,32 @@ test('mocked bank: order, guest purchase, webhook, recovery and guarded download
       { method: 'POST', cookie: admin.cookie })).status, 200)
     assert.equal(operations.size, operationCount + 1)
     const controlOperation = [...operations.values()].at(-1)
+    const restrictedOrder = await insertOrder()
+    const otherOwnOrder = await insertOrder()
+    process.env.TOCHKA_CONTROL_ORDER_ENABLED = 'true'
+    process.env.TOCHKA_CONTROL_ORDER_ID = restrictedOrder.id
+    assert.equal((await call(`/api/orders/payment-config?orderId=${restrictedOrder.id}`, { cookie })).data.enabled, true)
+    assert.equal((await call(`/api/orders/payment-config?orderId=${otherOwnOrder.id}`, { cookie })).data.enabled, false)
+    assert.equal((await call(`/api/orders/payment-config?orderId=${restrictedOrder.id}`, { cookie: another.cookie })).data.enabled, false)
+    assert.equal((await call(`/api/orders/${restrictedOrder.id}/pay`, { method: 'POST', cookie: another.cookie })).status, 404)
+    assert.equal((await call(`/api/orders/${otherOwnOrder.id}/pay`, { method: 'POST', cookie })).status, 503)
+    const beforeRestrictedPayment = operations.size
+    assert.equal((await call(`/api/orders/${restrictedOrder.id}/pay`, { method: 'POST', cookie,
+      body: { amount: 1 } })).status, 200)
+    assert.equal((await call(`/api/orders/${restrictedOrder.id}/pay`, { method: 'POST', cookie })).status, 200)
+    assert.equal(operations.size, beforeRestrictedPayment + 1)
+    const restrictedOperation = [...operations.values()].at(-1)
+    assert.equal(restrictedOperation.amount, '250.00')
+    process.env.TOCHKA_CONTROL_ORDER_ENABLED = 'false'
+    assert.equal((await call(`/api/orders/payment-config?orderId=${restrictedOrder.id}`, { cookie })).data.enabled, false)
     process.env.TOCHKA_PAYMENTS_ENABLED = 'false'
     assert.equal((await call('/api/instruction-purchases/config', { cookie: admin.cookie })).data.paymentsEnabled, false)
     assert.equal((await postWebhook(jwtFor({ ...controlOperation, status: 'APPROVED',
       webhookType: 'acquiringInternetPayment' }))).status, 200)
     assert.equal((await call(`/api/instruction-purchases/${controlPurchase.data.accessToken}/payment`)).data.purchase.status, 'paid')
+    assert.equal((await postWebhook(jwtFor({ ...restrictedOperation, status: 'APPROVED',
+      webhookType: 'acquiringInternetPayment' }))).status, 200)
+    assert.equal((await call(`/api/orders/${restrictedOrder.id}/payment`, { cookie })).data.order.status, 'paid')
     const { processMailOutbox } = await import('../server/mail/outbox.mjs')
     const notifications = []
     assert.equal(await processMailOutbox({ db, send: async () => { throw new Error('mock outage') } }), true)

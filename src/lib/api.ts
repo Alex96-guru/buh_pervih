@@ -157,7 +157,7 @@ export const api = {
     }),
 
   orderPayment: (id: string) => request<{ order: Order; payment: { status: string } | null }>(`/api/orders/${encodeURIComponent(id)}/payment`),
-  orderPaymentConfig: () => request<{ enabled: boolean }>('/api/orders/payment-config'),
+  orderPaymentConfig: (id: string) => request<{ enabled: boolean }>(`/api/orders/payment-config?orderId=${encodeURIComponent(id)}`),
   adminOrderPayment: (id: string) => request<{ payment: { amount: string; currency: string; status: string; payment_method: string | null; paid_at: string | null; operation_id: string | null } | null }>(`/api/admin/orders/${encodeURIComponent(id)}/payment`),
   adminCheckOrderPayment: (id: string) => request<{ status: string }>(`/api/admin/orders/${encodeURIComponent(id)}/payment/check`, { method: 'POST' }),
   adminPayments: () => request<{ payments: Array<{ id: string; order_id: string | null; instruction_purchase_id: string | null; payment_link_id: string; operation_id: string | null; amount: string; currency: string; status: string; payment_method: string | null; paid_at: string | null; created_at: string }> }>('/api/admin/payments'),

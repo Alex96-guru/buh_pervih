@@ -4,7 +4,7 @@ import { pool } from '../db/pool.mjs'
 import { requireAuth } from '../middleware.mjs'
 import { validatedMimeType } from '../files/validate.mjs'
 import { beginPayment, reconcilePayment } from '../tochka/payments.mjs'
-import { orderPaymentsOpen } from '../tochka/availability.mjs'
+import { orderPaymentAvailable } from '../tochka/availability.mjs'
 import { tochkaConfig } from '../tochka/client.mjs'
 
 const METHODS = ['card', 'sbp']
@@ -65,7 +65,13 @@ export const ordersRouter = Router()
 
 ordersRouter.use(requireAuth)
 
-ordersRouter.get('/payment-config', (_req, res) => res.json({ enabled: orderPaymentsOpen() }))
+ordersRouter.get('/payment-config', async (req, res, next) => {
+  try {
+    const order = typeof req.query.orderId === 'string'
+      ? await findOwnOrder(req.query.orderId, req.user.id) : null
+    return res.json({ enabled: orderPaymentAvailable(req.user, order) })
+  } catch (error) { return next(error) }
+})
 
 ordersRouter.get('/', async (req, res, next) => {
   try {
@@ -440,11 +446,6 @@ ordersRouter.post('/:id/messages/read', async (req, res, next) => {
   }
 })
 
-/**
- * Заглушка оплаты: сразу помечает заказ оплаченным, деньги не списываются.
- * Когда подключим эквайринг, здесь будет создание платежа и ссылка на форму
- * банка, а отметку об оплате поставит уведомление от банка.
- */
 ordersRouter.get('/:id/payment', async (req, res, next) => {
   try {
     const order = await findOwnOrder(req.params.id, req.user.id)
@@ -465,13 +466,14 @@ ordersRouter.get('/:id/payment', async (req, res, next) => {
 
 ordersRouter.post('/:id/pay', async (req, res, next) => {
   try {
-    if (tochkaConfig().enabled && !orderPaymentsOpen()) {
+    const order = await findOwnOrder(req.params.id, req.user.id)
+    if (!order) return notFound(res)
+    const enabled = orderPaymentAvailable(req.user, order)
+    if (tochkaConfig().enabled && !enabled) {
       return res.status(503).json({ error: 'Онлайн-оплата услуг временно недоступна' })
     }
-    if (orderPaymentsOpen()) {
-      const order = await findOwnOrder(req.params.id, req.user.id)
-      if (!order) return notFound(res)
-      const result = await beginPayment({ orderId: order.id })
+    if (enabled) {
+      const result = await beginPayment({ orderId: order.id, controlUser: req.user })
       if (result.error) return res.status(409).json({ error: 'Заказ сейчас нельзя оплатить' })
       const payment = result.payment
       if (result.existing && payment.status !== 'APPROVED') await reconcilePayment(payment)
@@ -490,9 +492,6 @@ ordersRouter.post('/:id/pay', async (req, res, next) => {
     if (!METHODS.includes(method)) {
       return res.status(400).json({ error: 'Выберите способ оплаты', field: 'method' })
     }
-
-    const order = await findOwnOrder(req.params.id, req.user.id)
-    if (!order) return notFound(res)
 
     // Условие на статус в самом UPDATE: два быстрых клика не оплатят дважды.
     const { rows } = await pool.query(

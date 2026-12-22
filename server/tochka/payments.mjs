@@ -1,7 +1,7 @@
 import { pool } from '../db/pool.mjs'
 import { createReceiptPayment, getPaymentOperation, getPaymentOperations, receiptItem, receiptPaymentBody, tochkaConfig, verifiedPaymentFields } from './client.mjs'
 import { checkBankIdentity } from './identity.mjs'
-import { controlPurchaseAllowed, instructionPaymentsOpen, orderPaymentsOpen } from './availability.mjs'
+import { controlOrderConfigured, controlPurchaseAllowed, instructionPaymentsOpen, orderPaymentAvailable, orderPaymentsOpen } from './availability.mjs'
 
 export function operationMatchesPayment(operation, payment, config = tochkaConfig()) {
   return operation?.paymentLinkId === payment.payment_link_id &&
@@ -46,7 +46,7 @@ export async function recoverUncertainPayment(payment) {
 export async function beginPayment({ orderId, purchaseId, controlUser }) {
   const config = tochkaConfig()
   if (!config.enabled) throw new Error('Payments disabled')
-  if (orderId && !orderPaymentsOpen()) throw new Error('Order payments disabled')
+  if (orderId && !orderPaymentsOpen() && !controlOrderConfigured(orderId)) throw new Error('Order payments disabled')
   if (purchaseId && !instructionPaymentsOpen() && !controlPurchaseAllowed(controlUser)) {
     throw new Error('Instruction payments disabled')
   }
@@ -67,6 +67,9 @@ export async function beginPayment({ orderId, purchaseId, controlUser }) {
       subject = rows[0]
       if (!subject || subject.status !== 'awaiting_payment' || !subject.final_amount) {
         await client.query('ROLLBACK'); return { error: 'Order is not payable' }
+      }
+      if (!orderPaymentAvailable(controlUser, subject)) {
+        await client.query('ROLLBACK'); return { error: 'Order payments disabled' }
       }
       email = subject.email
       title = subject.service_title

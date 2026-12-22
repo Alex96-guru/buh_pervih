@@ -227,10 +227,10 @@ function OrderContent({ order, onChange, relatedOrders, currentUserId, isAdmin }
 
 function ProductionPayment({ order, onChange }: { order: Order; onChange: (order: Order) => void }) {
   const [enabled, setEnabled] = useState(false)
-  useEffect(() => { void api.orderPaymentConfig().then((result) => setEnabled(result.enabled)).catch(() => setEnabled(false)) }, [])
+  useEffect(() => { void api.orderPaymentConfig(order.id).then((result) => setEnabled(result.enabled)).catch(() => setEnabled(false)) }, [order.id])
   return enabled
     ? <PaymentForm order={order} onChange={onChange} live />
-    : <StateNote icon={Clock} tone="accent">Онлайн-оплата временно недоступна. Специалист сообщит, когда появится возможность оплатить заказ.</StateNote>
+    : <StateNote icon={Clock} tone="accent">Итоговая стоимость подтверждена, но онлайн-оплата пока закрыта. Когда она станет доступна, здесь появится кнопка «Оплатить». Специалист сообщит об этом в переписке.</StateNote>
 }
 
 function StateNote({
