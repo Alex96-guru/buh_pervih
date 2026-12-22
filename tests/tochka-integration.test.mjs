@@ -60,6 +60,7 @@ test('mocked bank: order, guest purchase, webhook, recovery and guarded download
   process.env.PORT = String(port)
   process.env.NODE_ENV = 'test'
   process.env.TOCHKA_PAYMENTS_ENABLED = 'true'
+  process.env.TOCHKA_ORDER_PAYMENTS_ENABLED = 'true'
   process.env.TOCHKA_INSTRUCTION_PAYMENTS_ENABLED = 'true'
   process.env.TOCHKA_JWT_TOKEN = 'mock-token'
   process.env.TOCHKA_CLIENT_ID = 'mock-client'
@@ -239,6 +240,39 @@ test('mocked bank: order, guest purchase, webhook, recovery and guarded download
     assert.equal((await call(download.data.download.url)).status, 200)
     assert.equal((await call(oldDownload.data.download.url)).status, 404)
     assert.equal((await call(`/api/instruction-purchases/${accessToken}/download-link`, { method: 'POST' })).status, 404)
+    process.env.TOCHKA_ORDER_PAYMENTS_ENABLED = 'false'
+    process.env.TOCHKA_INSTRUCTION_PAYMENTS_ENABLED = 'false'
+    process.env.TOCHKA_CONTROL_PURCHASE_ENABLED = 'true'
+    process.env.TOCHKA_CONTROL_EMAIL = 'buyer@example.test'
+    assert.equal((await call('/api/orders/payment-config', { cookie })).data.enabled, false)
+    assert.equal((await call('/api/instruction-purchases/config')).data.paymentsEnabled, false)
+    assert.equal((await call('/api/instruction-purchases/config', { cookie: another.cookie })).data.paymentsEnabled, false)
+    assert.equal((await call('/api/instruction-purchases/config', { cookie: admin.cookie })).data.paymentsEnabled, true)
+    const controlService = (await db.query(`INSERT INTO services
+      (slug,group_id,title,price,kind,price_amount,instruction_file_id)
+      VALUES ('control-instruction','instructions','Control instruction','250', 'instruction',250,$1) RETURNING slug`,
+    [file.id])).rows[0]
+    assert.equal((await call('/api/instruction-purchases', { method: 'POST',
+      body: { slug: controlService.slug, email: 'buyer@example.test' } })).status, 503)
+    assert.equal((await call('/api/instruction-purchases', { method: 'POST', cookie: admin.cookie,
+      body: { slug: controlService.slug, email: 'other@example.test' } })).status, 403)
+    const controlPurchase = await call('/api/instruction-purchases', { method: 'POST', cookie: admin.cookie,
+      body: { slug: controlService.slug, email: 'buyer@example.test' } })
+    assert.equal(controlPurchase.status, 201)
+    assert.equal((await call(`/api/instruction-purchases/${controlPurchase.data.accessToken}/pay`,
+      { method: 'POST' })).status, 503)
+    const operationCount = operations.size
+    assert.equal((await call(`/api/orders/${absentOrder.id}/pay`, { method: 'POST', cookie })).status, 503)
+    assert.equal(operations.size, operationCount)
+    assert.equal((await call(`/api/instruction-purchases/${controlPurchase.data.accessToken}/pay`,
+      { method: 'POST', cookie: admin.cookie })).status, 200)
+    assert.equal(operations.size, operationCount + 1)
+    const controlOperation = [...operations.values()].at(-1)
+    process.env.TOCHKA_PAYMENTS_ENABLED = 'false'
+    assert.equal((await call('/api/instruction-purchases/config', { cookie: admin.cookie })).data.paymentsEnabled, false)
+    assert.equal((await postWebhook(jwtFor({ ...controlOperation, status: 'APPROVED',
+      webhookType: 'acquiringInternetPayment' }))).status, 200)
+    assert.equal((await call(`/api/instruction-purchases/${controlPurchase.data.accessToken}/payment`)).data.purchase.status, 'paid')
     const { processMailOutbox } = await import('../server/mail/outbox.mjs')
     const notifications = []
     assert.equal(await processMailOutbox({ db, send: async () => { throw new Error('mock outage') } }), true)

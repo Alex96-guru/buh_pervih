@@ -4,6 +4,7 @@ import { pool } from '../db/pool.mjs'
 import { requireAuth } from '../middleware.mjs'
 import { validatedMimeType } from '../files/validate.mjs'
 import { beginPayment, reconcilePayment } from '../tochka/payments.mjs'
+import { orderPaymentsOpen } from '../tochka/availability.mjs'
 import { tochkaConfig } from '../tochka/client.mjs'
 
 const METHODS = ['card', 'sbp']
@@ -64,7 +65,7 @@ export const ordersRouter = Router()
 
 ordersRouter.use(requireAuth)
 
-ordersRouter.get('/payment-config', (_req, res) => res.json({ enabled: tochkaConfig().enabled }))
+ordersRouter.get('/payment-config', (_req, res) => res.json({ enabled: orderPaymentsOpen() }))
 
 ordersRouter.get('/', async (req, res, next) => {
   try {
@@ -464,7 +465,10 @@ ordersRouter.get('/:id/payment', async (req, res, next) => {
 
 ordersRouter.post('/:id/pay', async (req, res, next) => {
   try {
-    if (tochkaConfig().enabled) {
+    if (tochkaConfig().enabled && !orderPaymentsOpen()) {
+      return res.status(503).json({ error: 'Онлайн-оплата услуг временно недоступна' })
+    }
+    if (orderPaymentsOpen()) {
       const order = await findOwnOrder(req.params.id, req.user.id)
       if (!order) return notFound(res)
       const result = await beginPayment({ orderId: order.id })

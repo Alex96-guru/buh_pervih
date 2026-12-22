@@ -1,6 +1,7 @@
 import { pool } from '../db/pool.mjs'
 import { createReceiptPayment, getPaymentOperation, getPaymentOperations, receiptItem, receiptPaymentBody, tochkaConfig, verifiedPaymentFields } from './client.mjs'
 import { checkBankIdentity } from './identity.mjs'
+import { controlPurchaseAllowed, instructionPaymentsOpen, orderPaymentsOpen } from './availability.mjs'
 
 export function operationMatchesPayment(operation, payment, config = tochkaConfig()) {
   return operation?.paymentLinkId === payment.payment_link_id &&
@@ -42,10 +43,13 @@ export async function recoverUncertainPayment(payment) {
   return recovered
 }
 
-export async function beginPayment({ orderId, purchaseId }) {
+export async function beginPayment({ orderId, purchaseId, controlUser }) {
   const config = tochkaConfig()
   if (!config.enabled) throw new Error('Payments disabled')
-  if (purchaseId && process.env.TOCHKA_INSTRUCTION_PAYMENTS_ENABLED !== 'true') throw new Error('Instruction payments disabled')
+  if (orderId && !orderPaymentsOpen()) throw new Error('Order payments disabled')
+  if (purchaseId && !instructionPaymentsOpen() && !controlPurchaseAllowed(controlUser)) {
+    throw new Error('Instruction payments disabled')
+  }
   if (!config.customerCode || !config.merchantId || !config.token) throw new Error('Tochka configuration incomplete')
   await checkBankIdentity()
   const origin = process.env.APP_ORIGIN
@@ -74,6 +78,9 @@ export async function beginPayment({ orderId, purchaseId }) {
       }
       email = subject.buyer_email
       title = subject.instruction_title
+      if (!instructionPaymentsOpen() && !controlPurchaseAllowed(controlUser, email)) {
+        await client.query('ROLLBACK'); return { error: 'Control purchase email does not match' }
+      }
     }
     const { rows: existing } = await client.query(
       `SELECT * FROM tochka_payments WHERE ${orderId ? 'order_id' : 'instruction_purchase_id'} = $1
@@ -121,7 +128,8 @@ export async function beginPayment({ orderId, purchaseId }) {
 
 export async function applyApprovedPayment(data) {
   const config = tochkaConfig()
-  if (!config.enabled || data?.webhookType && data.webhookType !== 'acquiringInternetPayment') return false
+  // The emergency switch stops new links, but already-created payments must still settle.
+  if (data?.webhookType && data.webhookType !== 'acquiringInternetPayment') return false
   const client = await pool.connect()
   try {
     await client.query('BEGIN')

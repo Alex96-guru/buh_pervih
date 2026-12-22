@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+action="${1:-}"
+: "${RESTIC_REPOSITORY:?Configure the Selectel repository first}"
+: "${CREDENTIALS_DIRECTORY:?Run with systemd credentials}"
+case "$RESTIC_REPOSITORY" in
+  s3:https://s3.ru-3.storage.selcloud.ru/*) ;;
+  *) echo 'Selectel ru-3 HTTPS S3 repository required' >&2; exit 1 ;;
+esac
+
+for name in s3-access-key s3-secret-key restic-password; do
+  test -s "$CREDENTIALS_DIRECTORY/$name" || { echo 'Backup credential missing' >&2; exit 1; }
+done
+export AWS_ACCESS_KEY_ID="$(<"$CREDENTIALS_DIRECTORY/s3-access-key")"
+export AWS_SECRET_ACCESS_KEY="$(<"$CREDENTIALS_DIRECTORY/s3-secret-key")"
+export RESTIC_PASSWORD_FILE="$CREDENTIALS_DIRECTORY/restic-password"
+
+case "$action" in
+  init)
+    restic --no-cache init
+    ;;
+  backup)
+    restic --no-cache backup --tag buh-pervih-db --stdin-from-command \
+      --stdin-filename buh_pervih.dump -- \
+      runuser -u postgres -- pg_dump -Fc -Z 0 buh_pervih
+    ;;
+  retention)
+    restic --no-cache forget --tag buh-pervih-db \
+      --keep-daily 7 --keep-weekly 4 --keep-monthly 12 --prune
+    ;;
+  check)
+    restic --no-cache check
+    ;;
+  restore-check)
+    check_db="buh_pervih_offsite_check_$(date -u +%s)_$$"
+    runuser -u postgres -- createdb "$check_db"
+    trap 'runuser -u postgres -- dropdb --if-exists "$check_db" >/dev/null' EXIT
+    restic --no-cache dump latest buh_pervih.dump | \
+      runuser -u postgres -- pg_restore --no-owner --no-acl --exit-on-error -d "$check_db"
+    runuser -u postgres -- psql -d "$check_db" -Atc \
+      "SELECT 'restored_tables=' || count(*) FROM pg_tables WHERE schemaname='public'"
+    ;;
+  *)
+    echo 'Usage: buh-pervih-selectel-backup {init|backup|retention|check|restore-check}' >&2
+    exit 2
+    ;;
+esac

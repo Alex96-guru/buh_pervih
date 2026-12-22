@@ -2,6 +2,26 @@ import assert from 'node:assert/strict'
 import { generateKeyPairSync, sign } from 'node:crypto'
 import test from 'node:test'
 import { createReceiptPayment, getCustomers, getRetailers, getPaymentOperation, getPaymentOperations, parseVerifiedWebhook, receiptItem, receiptPaymentBody, tochkaConfig, verifiedPaymentFields } from '../server/tochka/client.mjs'
+import { controlPurchaseAllowed, instructionPaymentAvailable, instructionPaymentsOpen, orderPaymentsOpen } from '../server/tochka/availability.mjs'
+
+test('payment switches are independent and control mode requires an admin and fixed email', () => {
+  const env = { TOCHKA_PAYMENTS_ENABLED: 'true', TOCHKA_ORDER_PAYMENTS_ENABLED: 'false',
+    TOCHKA_INSTRUCTION_PAYMENTS_ENABLED: 'false', TOCHKA_CONTROL_PURCHASE_ENABLED: 'true',
+    TOCHKA_CONTROL_EMAIL: 'owner@example.test' }
+  assert.equal(orderPaymentsOpen(env), false)
+  assert.equal(instructionPaymentsOpen(env), false)
+  assert.equal(instructionPaymentAvailable(null, undefined, env), false)
+  assert.equal(controlPurchaseAllowed({ role: 'client' }, 'owner@example.test', env), false)
+  assert.equal(controlPurchaseAllowed({ role: 'admin' }, 'other@example.test', env), false)
+  assert.equal(controlPurchaseAllowed({ role: 'admin' }, 'OWNER@example.test', env), true)
+  assert.equal(instructionPaymentAvailable({ role: 'admin' }, undefined, env), true)
+  assert.equal(orderPaymentsOpen({ ...env, TOCHKA_ORDER_PAYMENTS_ENABLED: 'true' }), true)
+  assert.equal(instructionPaymentsOpen({ ...env, TOCHKA_INSTRUCTION_PAYMENTS_ENABLED: 'true' }), true)
+  assert.equal(controlPurchaseAllowed({ role: 'admin' }, 'owner@example.test',
+    { ...env, TOCHKA_INSTRUCTION_PAYMENTS_ENABLED: 'true' }), false)
+  assert.equal(instructionPaymentAvailable({ role: 'admin' }, undefined,
+    { ...env, TOCHKA_PAYMENTS_ENABLED: 'false' }), false)
+})
 import { checkAccessibleAccounts, discoverBankIdentity, verifyAccessibleAccounts, verifyBankIdentity } from '../server/tochka/identity.mjs'
 import { operationMatchesPayment } from '../server/tochka/payments.mjs'
 import { sendRecoveryEmail } from '../server/instructions/email.mjs'

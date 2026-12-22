@@ -1,0 +1,12 @@
+[Unit]
+Description=Retain encrypted Selectel S3 PostgreSQL backups
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/buh-pervih/selectel-backup.env
+LoadCredential=s3-access-key:/etc/buh-pervih/selectel-s3-access-key
+LoadCredential=s3-secret-key:/etc/buh-pervih/selectel-s3-secret-key
+LoadCredential=restic-password:/etc/buh-pervih/selectel-restic-password
+ExecStart=/usr/local/sbin/buh-pervih-selectel-backup retention

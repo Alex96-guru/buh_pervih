@@ -6,6 +6,7 @@ import { confirmInstructionPayment } from '../instructions/payment.mjs'
 import { beginPayment, reconcilePayment } from '../tochka/payments.mjs'
 import { tochkaConfig } from '../tochka/client.mjs'
 import { recoveryMailConfigured, sendRecoveryEmail } from '../instructions/email.mjs'
+import { instructionPaymentAvailable } from '../tochka/availability.mjs'
 
 export const instructionPurchasesRouter = Router()
 
@@ -33,7 +34,7 @@ function publicPurchase(row) {
 async function findPurchase(token) {
   if (!/^[A-Za-z0-9_-]{43}$/.test(token ?? '')) return null
   const { rows } = await pool.query(
-    `SELECT id, instruction_title, amount, status, paid_at, access_expires_at
+      `SELECT id, instruction_title, amount, status, paid_at, access_expires_at, buyer_email
        FROM instruction_purchases
       WHERE access_token_hash = $1 AND access_expires_at > now()`,
     [digest(token)],
@@ -55,7 +56,9 @@ async function issueDownloadLink(purchase) {
 }
 
 instructionPurchasesRouter.get('/config', (req, res) => {
-  return res.json({ testPaymentsEnabled: testPaymentsEnabled(req), paymentsEnabled: tochkaConfig().enabled && process.env.TOCHKA_INSTRUCTION_PAYMENTS_ENABLED === 'true' })
+  res.set('Cache-Control', 'no-store')
+  return res.json({ testPaymentsEnabled: testPaymentsEnabled(req),
+    paymentsEnabled: instructionPaymentAvailable(req.user) })
 })
 
 instructionPurchasesRouter.post('/recover/request', async (req, res, next) => {
@@ -111,7 +114,7 @@ instructionPurchasesRouter.post('/recover/complete', async (req, res, next) => {
 
 instructionPurchasesRouter.post('/', async (req, res, next) => {
   try {
-    if (!testPaymentsEnabled(req) && !(tochkaConfig().enabled && process.env.TOCHKA_INSTRUCTION_PAYMENTS_ENABLED === 'true')) return res.status(503).json({ error: 'Оплата временно недоступна' })
+    if (!testPaymentsEnabled(req) && !instructionPaymentAvailable(req.user)) return res.status(503).json({ error: 'Оплата временно недоступна' })
     const retryAfter = await consumeAuthLimit('instruction-purchase-ip', req.ip, 10, 3600)
     if (retryAfter) {
       res.set('Retry-After', String(retryAfter))
@@ -122,6 +125,9 @@ instructionPurchasesRouter.post('/', async (req, res, next) => {
     if (typeof slug !== 'string' || slug.length > 160 || typeof req.body?.email !== 'string' ||
         !email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
       return res.status(400).json({ error: 'Укажите корректный email и инструкцию' })
+    }
+    if (!testPaymentsEnabled(req) && !instructionPaymentAvailable(req.user, email)) {
+      return res.status(403).json({ error: 'Контрольная покупка разрешена только указанному покупателю' })
     }
     const { rows: services } = await pool.query(
       `SELECT id, title, price_amount, instruction_file_id FROM services
@@ -153,10 +159,13 @@ instructionPurchasesRouter.get('/:token', async (req, res, next) => {
 
 instructionPurchasesRouter.post('/:token/pay', async (req, res, next) => {
   try {
-    if (!tochkaConfig().enabled || process.env.TOCHKA_INSTRUCTION_PAYMENTS_ENABLED !== 'true') return res.status(503).json({ error: 'Оплата временно недоступна' })
+    if (!instructionPaymentAvailable(req.user)) return res.status(503).json({ error: 'Оплата временно недоступна' })
     const purchase = await findPurchase(req.params.token)
     if (!purchase) return res.status(404).json({ error: 'Покупка не найдена' })
-    const result = await beginPayment({ purchaseId: purchase.id })
+    if (!instructionPaymentAvailable(req.user, purchase.buyer_email)) {
+      return res.status(403).json({ error: 'Контрольная покупка разрешена только указанному покупателю' })
+    }
+    const result = await beginPayment({ purchaseId: purchase.id, controlUser: req.user })
     if (result.error) return res.status(409).json({ error: 'Покупку сейчас нельзя оплатить' })
     const payment = result.payment
     if (result.existing && payment.status !== 'APPROVED') await reconcilePayment(payment)
