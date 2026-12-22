@@ -82,7 +82,11 @@ test('instruction catalog, management, guest purchase and protected download', {
     const other = await register('other@example.test')
     assert.equal(olga.status, 201)
     assert.equal(other.status, 201)
-    await db.query("UPDATE users SET role = 'admin' WHERE email IN ('olga@example.test', 'other@example.test')")
+    await db.query("UPDATE users SET email_verified_at = now(), role = 'admin' WHERE email IN ('olga@example.test', 'other@example.test')")
+    const olgaSession = await call('/api/auth/login', { method: 'POST', body: { login: 'olga@example.test', password: 'safe-password-123' } })
+    const otherSession = await call('/api/auth/login', { method: 'POST', body: { login: 'other@example.test', password: 'safe-password-123' } })
+    olga.cookie = olgaSession.cookie
+    other.cookie = otherSession.cookie
 
     const docx = await readFile('tests/fixtures/sample.docx')
     const upload = (cookie, bytes = docx, name = 'sample.docx') => call('/api/admin/services/instruction-files', {

@@ -4,11 +4,11 @@ const MINUTE = 60 * 1000
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
 
-/** Пока нет отправки писем, почта при регистрации не подтверждается. */
-export const REQUIRE_VERIFIED_EMAIL = false
-
 /** Ссылка из письма с подтверждением почты. */
 export const EMAIL_VERIFY_TTL = 24 * HOUR
+
+/** Не даём отправлять ссылку чаще одного раза в две минуты. */
+export const EMAIL_VERIFY_RESEND_COOLDOWN = 2 * MINUTE
 
 /** Ссылка для сброса пароля — короче, потому что опаснее. */
 export const PASSWORD_RESET_TTL = 1 * HOUR

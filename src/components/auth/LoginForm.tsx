@@ -12,11 +12,13 @@ export function LoginForm({ onSwitchToRegister }: { onSwitchToRegister: () => vo
   const [password, setPassword] = useState('')
   const [errors, setErrors] = useState<{ login?: string; password?: string }>({})
   const [formError, setFormError] = useState('')
+  const [needsVerification, setNeedsVerification] = useState(false)
   const [sending, setSending] = useState(false)
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
     setFormError('')
+    setNeedsVerification(false)
 
     const next: typeof errors = {}
     const loginError = validateLogin(login)
@@ -33,7 +35,10 @@ export function LoginForm({ onSwitchToRegister }: { onSwitchToRegister: () => vo
       const { user } = await api.login(login.trim(), password)
       signedIn(user)
     } catch (err) {
-      if (err instanceof ApiError && err.field) {
+      if (err instanceof ApiError && err.needsEmailVerification) {
+        setNeedsVerification(true)
+        setFormError(err.message)
+      } else if (err instanceof ApiError && err.field) {
         setErrors({ [err.field]: err.message })
       } else {
         setFormError(err instanceof Error ? err.message : 'Не удалось войти')
@@ -93,6 +98,7 @@ export function LoginForm({ onSwitchToRegister }: { onSwitchToRegister: () => vo
             {formError}
           </p>
         )}
+        {needsVerification && <a href="/verify-email" className="text-[14px] font-semibold text-[var(--accent)] hover:underline">Отправить письмо подтверждения повторно</a>}
 
         <SubmitButton disabled={sending}>{sending ? 'Входим…' : 'Войти'}</SubmitButton>
 

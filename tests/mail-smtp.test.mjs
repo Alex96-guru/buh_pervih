@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { mailConfigured, sendMail } from '../server/mail/index.mjs'
 import { recoveryMailConfigured, sendRecoveryEmail } from '../server/instructions/email.mjs'
+import { sendVerificationEmail } from '../server/auth/email-verification.mjs'
 import { verifySmtpConnection } from '../server/mail/providers/smtp.mjs'
 
 test('SMTP adapter uses a credential file, TLS and only the intended recipient', async () => {
@@ -43,8 +44,11 @@ test('SMTP adapter uses a credential file, TLS and only the intended recipient',
     assert.equal(deliveries[0].to, 'buyer@example.test')
     assert.equal(deliveries[0].from, env.MAIL_FROM)
     assert.match(deliveries[0].text, /#token=secret-token/)
+    await sendVerificationEmail('buyer@example.test', 'a'.repeat(43), { env, transportFactory })
+    assert.match(deliveries[1].html, /Подтвердить электронную почту/)
+    assert.match(deliveries[1].text, /#token=/)
     await verifySmtpConnection({ env, transportFactory })
-    assert.equal(deliveries.length, 1)
+    assert.equal(deliveries.length, 2)
     await assert.rejects(() => sendMail({ to: 'buyer@example.test', subject: 'Test', text: 'Test' }, {
       env, transportFactory: () => ({
         async sendMail() { return { accepted: [], rejected: ['buyer@example.test'] } }, close() {},

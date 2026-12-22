@@ -16,6 +16,7 @@ import { InstructionRecoveryPage } from './pages/InstructionRecoveryPage'
 import { PrivacyPage } from './pages/PrivacyPage'
 import { RegisterPage } from './pages/RegisterPage'
 import { ServicePage } from './pages/ServicePage'
+import { VerifyEmailPage } from './pages/VerifyEmailPage'
 
 export function App() {
   return (
@@ -29,6 +30,7 @@ export function App() {
           <Route path={CONTACTS_PATH} element={<ContactsPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
+          <Route path="/verify-email" element={<VerifyEmailPage />} />
           <Route path="/privacy" element={<PrivacyPage />} />
           <Route path="/checkout/:slug" element={<CheckoutPage />} />
           <Route path="/orders/:id" element={<OrderPage />} />

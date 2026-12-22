@@ -102,10 +102,18 @@ export const api = {
   me: () => request<{ user: ApiUser }>('/api/auth/me'),
 
   register: (payload: RegisterPayload) =>
-    request<{ user: ApiUser; needsEmailVerification?: boolean }>('/api/auth/register', {
+    request<{ user: ApiUser; needsEmailVerification?: boolean; emailSent?: boolean }>('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
+  verifyEmail: (token: string) => request<{ message: string }>('/api/auth/verify-email', {
+    method: 'POST', body: JSON.stringify({ token }),
+  }),
+
+  resendVerification: (email: string) => request<{ message: string }>('/api/auth/resend-verification', {
+    method: 'POST', body: JSON.stringify({ email }),
+  }),
 
   login: (login: string, password: string) =>
     request<{ user: ApiUser }>('/api/auth/login', {

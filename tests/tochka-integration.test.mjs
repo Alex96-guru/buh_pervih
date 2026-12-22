@@ -134,7 +134,8 @@ test('mocked bank: order, guest purchase, webhook, recovery and guarded download
       password: 'safe-password-123', clientType: 'person',
     } })
     assert.equal(account.status, 201)
-    const cookie = account.cookie
+    await db.query("UPDATE users SET email_verified_at = now() WHERE email = 'buyer@example.test'")
+    const cookie = (await call('/api/auth/login', { method: 'POST', body: { login: 'buyer@example.test', password: 'safe-password-123' } })).cookie
     const user = (await db.query("SELECT id FROM users WHERE email = 'buyer@example.test'")).rows[0]
     const service = (await db.query("SELECT id, slug, title, price FROM services WHERE kind = 'service' LIMIT 1")).rows[0]
     const order = (await db.query(`INSERT INTO orders (user_id, service_id, service_slug, service_title,
@@ -168,6 +169,8 @@ test('mocked bank: order, guest purchase, webhook, recovery and guarded download
       password: 'safe-password-123', clientType: 'person',
     } })
     assert.equal(another.status, 201)
+    await db.query("UPDATE users SET email_verified_at = now() WHERE email = 'another@example.test'")
+    another.cookie = (await call('/api/auth/login', { method: 'POST', body: { login: 'another@example.test', password: 'safe-password-123' } })).cookie
     assert.equal((await call(`/api/orders/${order.id}`, { cookie: another.cookie })).status, 404)
     assert.equal((await postWebhook(jwtFor({ ...operation, operationId: 'unknown', status: 'APPROVED', webhookType: 'acquiringInternetPayment' }))).status, 200)
 
@@ -192,7 +195,8 @@ test('mocked bank: order, guest purchase, webhook, recovery and guarded download
       password: 'safe-password-123', clientType: 'person',
     } })
     assert.equal(admin.status, 201)
-    await db.query("UPDATE users SET role='admin' WHERE email='admin@example.test'")
+    await db.query("UPDATE users SET role='admin', email_verified_at=now() WHERE email='admin@example.test'")
+    admin.cookie = (await call('/api/auth/login', { method: 'POST', body: { login: 'admin@example.test', password: 'safe-password-123' } })).cookie
     const outagePayment = (await db.query('SELECT id FROM tochka_payments WHERE order_id=$1', [outageOrder.id])).rows[0]
     assert.equal((await call(`/api/admin/payments/${outagePayment.id}/reconcile`, { method: 'POST', cookie: admin.cookie,
       body: { operationId: 'operation-3' } })).status, 200)

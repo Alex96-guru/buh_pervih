@@ -43,6 +43,7 @@ export async function sendWithSmtp(message, options) {
       to: message.to,
       subject: message.subject,
       text: message.text,
+      ...(message.html ? { html: message.html } : {}),
     })
     const accepted = result.accepted?.some((address) => address.toLowerCase() === message.to.toLowerCase())
     const rejected = result.rejected?.some((address) => address.toLowerCase() === message.to.toLowerCase())

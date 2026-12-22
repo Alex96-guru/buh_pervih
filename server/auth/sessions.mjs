@@ -29,7 +29,7 @@ export async function userForToken(token) {
   const { rows } = await pool.query(
     `SELECT s.id AS session_id, s.last_seen_at,
             u.id, u.email, u.full_name, u.phone, u.client_type, u.role,
-            u.email_verified_at
+            u.email_verified_at, u.email_verification_required_at
        FROM sessions s
        JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = $1 AND s.expires_at > now()`,
@@ -37,7 +37,7 @@ export async function userForToken(token) {
   )
 
   const row = rows[0]
-  if (!row) return null
+  if (!row || (row.email_verification_required_at && !row.email_verified_at)) return null
 
   // Отметку активности обновляем редко, чтобы не писать в базу на каждый запрос.
   const stale =

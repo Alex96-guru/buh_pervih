@@ -80,7 +80,10 @@ test('security of authentication, orders and files', { timeout: 90_000, skip: ![
       assert.equal(b.data.user.password_hash, undefined)
       const { rows } = await adminDb.query(`SELECT role FROM ${schema}.users WHERE email = 'admin@gmail.com'`)
       assert.equal(rows[0].role, 'client')
-      await adminDb.query(`UPDATE ${schema}.users SET role = 'admin' WHERE email = 'operator@example.test'`)
+      await adminDb.query(`UPDATE ${schema}.users SET email_verified_at = now(), role = CASE WHEN email = 'operator@example.test' THEN 'admin' ELSE role END`)
+      a = await call('/api/auth/login', { method: 'POST', body: { login: 'client-a@example.test', password: 'safe-password-123' } })
+      b = await call('/api/auth/login', { method: 'POST', body: { login: 'admin@gmail.com', password: 'safe-password-123' } })
+      admin = await call('/api/auth/login', { method: 'POST', body: { login: 'operator@example.test', password: 'safe-password-123' } })
     })
 
     await t.test('login validates password and logout invalidates the old cookie', async () => {

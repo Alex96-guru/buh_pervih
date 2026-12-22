@@ -82,7 +82,9 @@ test('specialist contacts and service ordering', {
     const client = await register('specialist-client@example.test', '79005554444')
     assert.equal(admin.status, 201)
     assert.equal(client.status, 201)
-    await db.query("UPDATE users SET role = 'admin' WHERE email = 'specialist-admin@example.test'")
+    await db.query("UPDATE users SET email_verified_at = now(), role = CASE WHEN email = 'specialist-admin@example.test' THEN 'admin' ELSE role END WHERE email IN ('specialist-admin@example.test', 'specialist-client@example.test')")
+    admin.cookie = (await call('/api/auth/login', { method: 'POST', body: { login: 'specialist-admin@example.test', password: 'safe-password-123' } })).cookie
+    client.cookie = (await call('/api/auth/login', { method: 'POST', body: { login: 'specialist-client@example.test', password: 'safe-password-123' } })).cookie
 
     const base = { kind: 'service', group: 'ip', title: 'Воинский учёт', price: 'по запросу', needs: [] }
     const contacts = { specialistName: 'Анна Иванова', telegramUrl: 'https://t.me/anna_account', maxUrl: 'https://web.max.ru/64321609' }

@@ -38,6 +38,8 @@ export function RegisterForm({ onSwitchToLogin }: { onSwitchToLogin: () => void 
   const [errors, setErrors] = useState<Errors>({})
   const [formError, setFormError] = useState('')
   const [sending, setSending] = useState(false)
+  const [registered, setRegistered] = useState(false)
+  const [emailSent, setEmailSent] = useState(false)
 
   function validate(): Errors {
     const next: Errors = {}
@@ -91,7 +93,11 @@ export function RegisterForm({ onSwitchToLogin }: { onSwitchToLogin: () => void 
         inn: inn || undefined,
       })
 
-      signedIn(result.user)
+      if (result.needsEmailVerification) {
+        setRegistered(true)
+        setEmailSent(Boolean(result.emailSent))
+        setPassword('')
+      } else signedIn(result.user)
     } catch (err) {
       if (err instanceof ApiError && err.field) {
         setErrors({ [err.field]: err.message })
@@ -106,6 +112,16 @@ export function RegisterForm({ onSwitchToLogin }: { onSwitchToLogin: () => void 
   function clear(field: Field_) {
     setErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev))
   }
+
+  if (registered) return (
+    <div className="w-full max-w-[440px] rounded-[20px] border border-[var(--line)] bg-white p-6 text-center lg:p-8">
+      <h2 className="text-[28px] font-bold text-[var(--ink)]">Подтвердите почту</h2>
+      <p role="status" className="mt-4 text-[var(--ink-2)]">
+        {emailSent ? 'Мы отправили письмо со ссылкой на ваш адрес. Ссылка действует 24 часа. Проверьте также папку «Спам».' : 'Аккаунт создан, но письмо пока не отправлено. Запросите письмо повторно.'}
+      </p>
+      <a href="/verify-email" className="mt-6 inline-block font-semibold text-[var(--accent)] hover:underline">Отправить письмо повторно</a>
+    </div>
+  )
 
   return (
     <div className="flex w-full flex-col items-center gap-6">
