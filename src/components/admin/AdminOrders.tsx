@@ -139,10 +139,11 @@ function AdminPayment({ orderId }: { orderId: string }) {
   if (!payment) return null
   return <section className="rounded-[20px] border border-[var(--line)] bg-white p-5 text-[14px] text-[var(--ink)]">
     <h3 className="text-[18px] font-bold">Оплата</h3>
-    <p>Статус: {payment.status}</p><p>Сумма: {payment.amount} {payment.currency}</p>
+    <p>Статус банковского платежа: {payment.status}</p><p>Сумма: {payment.amount} {payment.currency}</p>
     <p>Способ: {payment.payment_method || 'не указан'}</p>
     <p>Дата: {payment.paid_at ? formatDateTime(payment.paid_at) : 'не оплачено'}</p>
     <p className="break-all">Операция: {payment.operation_id || 'не получена'}</p>
+    <p className="mt-2 text-[var(--ink-2)]">Кассовый чек: сайт не получает подтверждение его формирования через API. Проверьте чек в личном кабинете Точка Банка.</p>
     <button type="button" onClick={() => void check()} className="mt-3 font-semibold text-[var(--accent)]">Проверить в банке</button>
     {error && <p role="alert" className="text-[var(--danger)]">{error}</p>}
   </section>

@@ -25,9 +25,10 @@ export function AdminPayments() {
     {error && <p role="alert" className="text-[var(--danger)]">{error}</p>}
     {payments.map((payment) => <article key={payment.id} className="rounded-[16px] border border-[var(--line)] bg-white p-5 text-[14px] text-[var(--ink)]">
       <p className="font-semibold">{payment.order_id ? `Заказ ${payment.order_id}` : `Инструкция ${payment.instruction_purchase_id}`}</p>
-      <p>Статус: {payment.status} · Сумма: {payment.amount} {payment.currency} · Способ: {payment.payment_method || 'не указан'}</p>
+      <p>Статус банковского платежа: {payment.status} · Сумма: {payment.amount} {payment.currency} · Способ: {payment.payment_method || 'не указан'}</p>
       <p>Создан: {formatDateTime(payment.created_at)} · Оплачен: {payment.paid_at ? formatDateTime(payment.paid_at) : 'нет'}</p>
       <p className="break-all">paymentLinkId: {payment.payment_link_id} · operationId: {payment.operation_id || 'неизвестен'}</p>
+      <p className="mt-2 text-[var(--ink-2)]">Кассовый чек: сайт не получает подтверждение его формирования через API. Проверьте чек в личном кабинете Точка Банка.</p>
       <div className="mt-3 flex flex-wrap gap-2">
         <input aria-label="Идентификатор операции банка" value={drafts[payment.id] ?? payment.operation_id ?? ''} onChange={(event) => setDrafts((value) => ({ ...value, [payment.id]: event.target.value }))} className="min-h-10 min-w-[250px] rounded-[8px] border border-[var(--line)] px-3" placeholder="operationId из банка" />
         <button type="button" onClick={() => void check(payment)} className="rounded-[8px] bg-[var(--accent)] px-4 font-semibold text-white">Сверить с банком</button>
