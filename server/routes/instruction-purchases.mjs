@@ -7,6 +7,7 @@ import { beginPayment, reconcilePayment } from '../tochka/payments.mjs'
 import { tochkaConfig } from '../tochka/client.mjs'
 import { recoveryMailConfigured, sendRecoveryEmail } from '../instructions/email.mjs'
 import { instructionPaymentAvailable } from '../tochka/availability.mjs'
+import { checkActionConsents, recordActionConsents } from '../legal/consents.mjs'
 
 export const instructionPurchasesRouter = Router()
 
@@ -63,6 +64,8 @@ instructionPurchasesRouter.get('/config', (req, res) => {
 
 instructionPurchasesRouter.post('/recover/request', async (req, res, next) => {
   try {
+    const legal = checkActionConsents(req.body, 'instruction_recovery')
+    if (!legal.ok) return res.status(legal.status).json({ error: legal.error, field: legal.field })
     if (!recoveryMailConfigured()) return res.status(503).json({ error: 'Восстановление доступа временно недоступно' })
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : ''
     if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
@@ -73,6 +76,17 @@ instructionPurchasesRouter.post('/recover/request', async (req, res, next) => {
     if (ipLimit || emailLimit) return res.status(429).json({ error: 'Попробуйте позже' })
     const { rows } = await pool.query(`SELECT id FROM instruction_purchases
       WHERE buyer_email = $1 AND status = 'paid' ORDER BY created_at DESC LIMIT 20`, [email])
+    if (legal.config.enabled && rows.length) {
+      const db = await pool.connect()
+      try {
+        await db.query('BEGIN')
+        for (const purchase of rows) {
+          await recordActionConsents(db, legal.config, 'instruction_recovery', { purchaseId: purchase.id })
+        }
+        await db.query('COMMIT')
+      } catch (error) { await db.query('ROLLBACK'); throw error }
+      finally { db.release() }
+    }
     for (const purchase of rows) {
       const token = randomToken()
       await pool.query(`INSERT INTO instruction_recovery_tokens (token_hash, purchase_id, expires_at)
@@ -115,6 +129,8 @@ instructionPurchasesRouter.post('/recover/complete', async (req, res, next) => {
 instructionPurchasesRouter.post('/', async (req, res, next) => {
   try {
     if (!testPaymentsEnabled(req) && !instructionPaymentAvailable(req.user)) return res.status(503).json({ error: 'Оплата временно недоступна' })
+    const legal = checkActionConsents(req.body, 'instruction_purchase')
+    if (!legal.ok) return res.status(legal.status).json({ error: legal.error, field: legal.field })
     const retryAfter = await consumeAuthLimit('instruction-purchase-ip', req.ip, 10, 3600)
     if (retryAfter) {
       res.set('Retry-After', String(retryAfter))
@@ -137,14 +153,24 @@ instructionPurchasesRouter.post('/', async (req, res, next) => {
     )
     if (!services[0]) return res.status(404).json({ error: 'Инструкция не найдена' })
     const accessToken = randomToken()
-    const { rows } = await pool.query(
-      `INSERT INTO instruction_purchases
-         (instruction_id, instruction_title, file_id, buyer_email, amount, access_token_hash, access_expires_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
-       RETURNING id, instruction_title, amount, status, paid_at, access_expires_at`,
-      [services[0].id, services[0].title, services[0].instruction_file_id, email,
-        services[0].price_amount, digest(accessToken), new Date(Date.now() + 7 * DAY)],
-    )
+    const db = await pool.connect()
+    let rows
+    try {
+      await db.query('BEGIN')
+      const inserted = await db.query(
+        `INSERT INTO instruction_purchases
+           (instruction_id, instruction_title, file_id, buyer_email, amount, access_token_hash, access_expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         RETURNING id, instruction_title, amount, status, paid_at, access_expires_at`,
+        [services[0].id, services[0].title, services[0].instruction_file_id, email,
+          services[0].price_amount, digest(accessToken), new Date(Date.now() + 7 * DAY)],
+      )
+      rows = inserted.rows
+      await recordActionConsents(db, legal.config, 'instruction_purchase',
+        { userId: req.user?.id, purchaseId: rows[0].id })
+      await db.query('COMMIT')
+    } catch (error) { await db.query('ROLLBACK'); throw error }
+    finally { db.release() }
     return res.status(201).json({ purchase: publicPurchase(rows[0]), accessToken })
   } catch (err) { return next(err) }
 })
@@ -160,11 +186,16 @@ instructionPurchasesRouter.get('/:token', async (req, res, next) => {
 instructionPurchasesRouter.post('/:token/pay', async (req, res, next) => {
   try {
     if (!instructionPaymentAvailable(req.user)) return res.status(503).json({ error: 'Оплата временно недоступна' })
+    const legal = checkActionConsents(req.body, 'instruction_purchase')
+    if (!legal.ok) return res.status(legal.status).json({ error: legal.error, field: legal.field })
     const purchase = await findPurchase(req.params.token)
     if (!purchase) return res.status(404).json({ error: 'Покупка не найдена' })
+    if (purchase.status === 'paid') return res.status(409).json({ error: 'Покупка уже оплачена. Обновите страницу.' })
     if (!instructionPaymentAvailable(req.user, purchase.buyer_email)) {
       return res.status(403).json({ error: 'Контрольная покупка разрешена только указанному покупателю' })
     }
+    await recordActionConsents(pool, legal.config, 'instruction_purchase',
+      { userId: req.user?.id, purchaseId: purchase.id })
     const result = await beginPayment({ purchaseId: purchase.id, controlUser: req.user })
     if (result.error) return res.status(409).json({ error: 'Покупку сейчас нельзя оплатить' })
     const payment = result.payment
@@ -193,10 +224,15 @@ instructionPurchasesRouter.get('/:token/payment', async (req, res, next) => {
 instructionPurchasesRouter.post('/:token/test-pay', async (req, res, next) => {
   try {
     if (!testPaymentsEnabled(req)) return res.status(403).json({ error: 'Тестовая оплата недоступна' })
+    const legal = checkActionConsents(req.body, 'instruction_purchase')
+    if (!legal.ok) return res.status(legal.status).json({ error: legal.error, field: legal.field })
     const method = req.body?.method
     if (!['card', 'sbp'].includes(method)) return res.status(400).json({ error: 'Выберите способ оплаты' })
     const purchase = await findPurchase(req.params.token)
     if (!purchase) return res.status(404).json({ error: 'Покупка не найдена или ссылка истекла' })
+    if (purchase.status === 'paid') return res.status(409).json({ error: 'Покупка уже оплачена' })
+    await recordActionConsents(pool, legal.config, 'instruction_purchase',
+      { userId: req.user?.id, purchaseId: purchase.id })
     const confirmed = await confirmInstructionPayment(purchase.id, 'test', method)
     if (!confirmed) return res.status(409).json({ error: 'Покупка уже оплачена' })
     const download = await issueDownloadLink(confirmed)

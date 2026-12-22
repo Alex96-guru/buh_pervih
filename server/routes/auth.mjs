@@ -11,6 +11,7 @@ import { EMAIL_VERIFY_RESEND_COOLDOWN } from '../auth/config.mjs'
 import { hashVerificationToken, newVerificationToken, sendVerificationEmail, verificationMailConfigured, verificationRequired } from '../auth/email-verification.mjs'
 import { isInstructionManager } from '../instructions/config.mjs'
 import { consumeAuthLimit, resetAuthLimit } from '../auth/rate-limit.mjs'
+import { checkActionConsents, recordActionConsents } from '../legal/consents.mjs'
 
 export const authRouter = Router()
 
@@ -87,6 +88,9 @@ authRouter.post('/register', async (req, res, next) => {
       return badRequest(res, 'inn', 'ИНН предпринимателя состоит из 12 цифр')
     }
 
+    const legal = checkActionConsents(req.body, 'registration')
+    if (!legal.ok) return res.status(legal.status).json({ error: legal.error, field: legal.field })
+
     const passwordHash = await hashPassword(password)
 
     const verification = newVerificationToken()
@@ -108,6 +112,7 @@ authRouter.post('/register', async (req, res, next) => {
          VALUES ($1, 'email_verify', $2, $3, $4, $5)`,
         [rows[0].id, verification.hash, mail, verification.expiresAt, req.ip],
       )
+      await recordActionConsents(db, legal.config, 'registration', { userId: rows[0].id })
       await db.query('COMMIT')
     } catch (error) {
       await db.query('ROLLBACK')

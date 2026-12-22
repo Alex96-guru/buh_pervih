@@ -6,7 +6,9 @@ import { Footer } from '../components/Footer'
 import { Header } from '../components/Header'
 import { SubmitButton, TextArea } from '../components/auth/fields'
 import { Panel } from '../components/ui'
+import { hasRequiredConsents, LegalConsents, useLegalConsentConfig } from '../components/LegalConsents'
 import { api, uploadOrderFile } from '../lib/api'
+import type { LegalConsentSelection } from '../lib/api'
 import { useRequireUser } from '../lib/auth'
 import type { AuthUser } from '../lib/auth'
 import { CATALOG_PATH, groupTitle, hasDirectContact } from '../lib/catalog'
@@ -90,6 +92,9 @@ function CheckoutContent({ service, user, parentOrderId, cart }: { service: Serv
   const [fileError, setFileError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
+  const { config: legalConfig, error: legalConfigError } = useLegalConsentConfig()
+  const [consents, setConsents] = useState<LegalConsentSelection>({ personalData: false, publicOffer: false })
+  const [consentError, setConsentError] = useState('')
 
   const bySlug = new Map((allServices ?? [service]).map((item) => [item.slug, item]))
   const selectedServices = selectedSlugs.map((slug) => bySlug.get(slug)).filter((item): item is Service => Boolean(item))
@@ -156,12 +161,17 @@ function CheckoutContent({ service, user, parentOrderId, cart }: { service: Serv
       setCommentError('Кратко опишите задачу — минимум 10 символов')
       return
     }
+    if (!hasRequiredConsents(legalConfig, consents, true)) {
+      setConsentError('Подтвердите согласие и принятие публичной оферты')
+      return
+    }
+    setConsentError('')
 
     setSubmitting(true)
     setCommentError('')
     setSubmitError('')
     try {
-      const { order } = await api.createOrder(selectedSlugs[0], comment, parentOrderId ?? undefined, selectedSlugs)
+      const { order } = await api.createOrder(selectedSlugs[0], comment, parentOrderId ?? undefined, selectedSlugs, consents)
       const failed: string[] = []
       for (const file of queuedFiles) {
         try {
@@ -316,7 +326,10 @@ function CheckoutContent({ service, user, parentOrderId, cart }: { service: Serv
               {amount ? formatRub(amount) : selectedSlugs.length === 1 ? selectedServices[0]?.price ?? '—' : '—'}
             </p>
 
-            <SubmitButton disabled={submitting || !cartReady || selectedSlugs.length === 0 || selectedSlugs.length > 10 || Boolean(parentOrderId && (!parentOrder || !amount))}>
+            <LegalConsents config={legalConfig} value={consents} onChange={(value) => { setConsents(value); setConsentError('') }} offer error={consentError} />
+            {legalConfigError && <p role="alert" className="text-[14px] text-[var(--danger)]">{legalConfigError}</p>}
+
+            <SubmitButton disabled={submitting || !legalConfig || Boolean(legalConfigError) || !cartReady || selectedSlugs.length === 0 || selectedSlugs.length > 10 || Boolean(parentOrderId && (!parentOrder || !amount))}>
               {submitting ? 'Оформляем и загружаем…' : directContact ? 'Оформить и открыть чат' : 'Оформить заказ'}
             </SubmitButton>
 

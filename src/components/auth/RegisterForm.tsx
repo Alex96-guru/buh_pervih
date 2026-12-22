@@ -4,6 +4,8 @@ import { Field, PasswordField, Segmented, SubmitButton } from './fields'
 import { useAuth } from '../../lib/auth'
 import { ApiError, api } from '../../lib/api'
 import type { ClientType } from '../../lib/api'
+import type { LegalConsentSelection } from '../../lib/api'
+import { hasRequiredConsents, LegalConsents, useLegalConsentConfig } from '../LegalConsents'
 import {
   formatPhone,
   phoneDigits,
@@ -40,6 +42,9 @@ export function RegisterForm({ onSwitchToLogin }: { onSwitchToLogin: () => void 
   const [sending, setSending] = useState(false)
   const [registered, setRegistered] = useState(false)
   const [emailSent, setEmailSent] = useState(false)
+  const { config: legalConfig, error: legalConfigError } = useLegalConsentConfig()
+  const [consents, setConsents] = useState<LegalConsentSelection>({ personalData: false, publicOffer: false })
+  const [consentError, setConsentError] = useState('')
 
   function validate(): Errors {
     const next: Errors = {}
@@ -80,6 +85,11 @@ export function RegisterForm({ onSwitchToLogin }: { onSwitchToLogin: () => void 
     const found = validate()
     setErrors(found)
     if (Object.keys(found).length > 0) return
+    if (!hasRequiredConsents(legalConfig, consents, false)) {
+      setConsentError('Подтвердите согласие на обработку персональных данных')
+      return
+    }
+    setConsentError('')
 
     setSending(true)
     try {
@@ -91,6 +101,7 @@ export function RegisterForm({ onSwitchToLogin }: { onSwitchToLogin: () => void 
         clientType,
         companyName: companyName.trim() || undefined,
         inn: inn || undefined,
+        consents,
       })
 
       if (result.needsEmailVerification) {
@@ -99,7 +110,9 @@ export function RegisterForm({ onSwitchToLogin }: { onSwitchToLogin: () => void 
         setPassword('')
       } else signedIn(result.user)
     } catch (err) {
-      if (err instanceof ApiError && err.field) {
+      if (err instanceof ApiError && err.field === 'consents') {
+        setConsentError(err.message)
+      } else if (err instanceof ApiError && err.field) {
         setErrors({ [err.field]: err.message })
       } else {
         setFormError(err instanceof Error ? err.message : 'Не удалось зарегистрироваться')
@@ -247,14 +260,17 @@ export function RegisterForm({ onSwitchToLogin }: { onSwitchToLogin: () => void 
           </p>
         )}
 
-        <SubmitButton disabled={sending}>
+        <LegalConsents config={legalConfig} value={consents} onChange={(value) => { setConsents(value); setConsentError('') }} offer={false} error={consentError} />
+        {legalConfigError && <p role="alert" className="text-[14px] text-[var(--danger)]">{legalConfigError}</p>}
+
+        <SubmitButton disabled={sending || !legalConfig || Boolean(legalConfigError)}>
           {sending ? 'Отправляем…' : 'Зарегистрироваться'}
         </SubmitButton>
 
-        <p className="w-full text-[14px] leading-[20px] text-[var(--ink-2)]">
+        {!legalConfig?.enabled && <p className="w-full text-[14px] leading-[20px] text-[var(--ink-2)]">
           Нажимая кнопку, вы соглашаетесь с{' '}
           <a href="/privacy" target="_blank" rel="noreferrer" className="font-semibold text-[var(--accent)] hover:underline">условиями обработки персональных данных</a>.
-        </p>
+        </p>}
       </form>
 
       <p className="flex items-center gap-[6px] text-[15px] text-[var(--ink-2)]">

@@ -6,6 +6,7 @@ import { validatedMimeType } from '../files/validate.mjs'
 import { beginPayment, reconcilePayment } from '../tochka/payments.mjs'
 import { orderPaymentAvailable } from '../tochka/availability.mjs'
 import { tochkaConfig } from '../tochka/client.mjs'
+import { checkActionConsents, recordActionConsents } from '../legal/consents.mjs'
 
 const METHODS = ['card', 'sbp']
 
@@ -124,6 +125,8 @@ ordersRouter.get('/dialogs', async (req, res, next) => {
 
 ordersRouter.post('/', async (req, res, next) => {
   try {
+    const legal = checkActionConsents(req.body, 'order')
+    if (!legal.ok) return res.status(legal.status).json({ error: legal.error, field: legal.field })
     const slug = String(req.body?.slug ?? '')
     const comment = String(req.body?.comment ?? '').trim().slice(0, 2000)
     const parentOrderId = req.body?.parentOrderId
@@ -176,23 +179,26 @@ ordersRouter.post('/', async (req, res, next) => {
       parentNumber = root.number
     }
 
-    const { rows } = await pool.query(
-      `INSERT INTO orders (user_id, service_id, service_slug, service_title, price, amount, comment, status, parent_order_id, items)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-       RETURNING *`,
-      [
-        req.user.id,
-        service.id,
-        service.slug,
-        items.length === 1 ? service.title : `${service.title} + ещё ${items.length - 1}`,
-        items.length === 1 ? service.price : `${amount.toLocaleString('ru-RU')} ₽`,
-        amount,
-        comment,
-        'new',
-        parentId,
-        JSON.stringify(items),
-      ],
-    )
+    const db = await pool.connect()
+    let rows
+    try {
+      await db.query('BEGIN')
+      const inserted = await db.query(
+        `INSERT INTO orders (user_id, service_id, service_slug, service_title, price, amount, comment, status, parent_order_id, items)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         RETURNING *`,
+        [req.user.id, service.id, service.slug,
+          items.length === 1 ? service.title : `${service.title} + ещё ${items.length - 1}`,
+          items.length === 1 ? service.price : `${amount.toLocaleString('ru-RU')} ₽`,
+          amount, comment, 'new', parentId, JSON.stringify(items)],
+      )
+      rows = inserted.rows
+      await recordActionConsents(db, legal.config, 'order', { userId: req.user.id, orderId: rows[0].id })
+      await db.query('COMMIT')
+    } catch (error) {
+      await db.query('ROLLBACK')
+      throw error
+    } finally { db.release() }
 
     return res.status(201).json({ order: publicOrder({ ...rows[0], parent_order_number: parentNumber }) })
   } catch (err) {

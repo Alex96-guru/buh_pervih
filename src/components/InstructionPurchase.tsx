@@ -4,6 +4,8 @@ import { Download, FlaskConical } from 'lucide-react'
 import type { Service } from '../lib/catalog'
 import { api } from '../lib/api'
 import type { InstructionDownload, InstructionPurchase as Purchase } from '../lib/api'
+import type { LegalConsentSelection } from '../lib/api'
+import { hasRequiredConsents, LegalConsents, useLegalConsentConfig } from './LegalConsents'
 import type { PaymentMethod } from '../lib/orders'
 import { formatDateTime, formatRub } from '../lib/orders'
 import { useAuth } from '../lib/auth'
@@ -20,6 +22,9 @@ export function InstructionPurchase({ service }: { service: Service }) {
   const [download, setDownload] = useState<InstructionDownload | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const { config: legalConfig, error: legalConfigError } = useLegalConsentConfig()
+  const [consents, setConsents] = useState<LegalConsentSelection>({ personalData: false, publicOffer: false })
+  const [consentError, setConsentError] = useState('')
   const storageKey = `instruction-purchase:${service.slug}`
 
   useEffect(() => {
@@ -59,11 +64,11 @@ export function InstructionPurchase({ service }: { service: Service }) {
   async function pay(token: string, purchaseId?: string) {
     if (live) {
       if (purchaseId) sessionStorage.setItem(`tochka-purchase-token:${purchaseId}`, token)
-      const result = await api.payInstruction(token)
+      const result = await api.payInstruction(token, consents)
       window.location.assign(result.paymentUrl)
       return
     }
-    const result = await api.testPayInstruction(token, method)
+    const result = await api.testPayInstruction(token, method, consents)
     setPurchase(result.purchase)
     setDownload(result.download)
   }
@@ -71,13 +76,18 @@ export function InstructionPurchase({ service }: { service: Service }) {
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (busy || !enabled) return
+    if (!hasRequiredConsents(legalConfig, consents, true)) {
+      setConsentError('Подтвердите согласие и принятие публичной оферты')
+      return
+    }
+    setConsentError('')
     setBusy(true)
     setError('')
     try {
       let token = accessToken
       let purchaseId = purchase?.id
       if (!token) {
-        const created = await api.createInstructionPurchase(service.slug, email)
+        const created = await api.createInstructionPurchase(service.slug, email, consents)
         token = created.accessToken
         setAccessToken(token)
         setPurchase(created.purchase)
@@ -116,7 +126,9 @@ export function InstructionPurchase({ service }: { service: Service }) {
             ))}
           </fieldset>}
           {!live && <p className="flex items-center gap-2 rounded-[12px] border border-[#E0B441] bg-[#FFF8E6] p-3 text-[14px] text-[var(--ink)]"><FlaskConical size={18} />Тестовая оплата — деньги не списываются.</p>}
-          <button type="submit" disabled={busy} className="min-h-[48px] w-full cursor-pointer rounded-[12px] bg-[var(--accent)] px-5 font-bold text-white disabled:opacity-50 sm:w-fit">{busy ? 'Проверяем…' : live ? 'Оплатить' : 'Тестовая оплата'}</button>
+          <LegalConsents config={legalConfig} value={consents} onChange={(value) => { setConsents(value); setConsentError('') }} offer error={consentError} />
+          {legalConfigError && <p role="alert" className="text-[14px] text-[var(--danger)]">{legalConfigError}</p>}
+          <button type="submit" disabled={busy || !legalConfig || Boolean(legalConfigError)} className="min-h-[48px] w-full cursor-pointer rounded-[12px] bg-[var(--accent)] px-5 font-bold text-white disabled:opacity-50 sm:w-fit">{busy ? 'Проверяем…' : live ? 'Оплатить' : 'Тестовая оплата'}</button>
         </form>
       )}
       {error && <p role="alert" className="text-[14px] text-[var(--danger)]">{error}</p>}

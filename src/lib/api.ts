@@ -2,6 +2,10 @@ import type { Service } from './catalog'
 import type { AdminOrder, Order, OrderDialog, OrderFile, OrderMessage, PaymentMethod, RelatedOrder } from './orders'
 
 export type ClientType = 'ip' | 'ooo' | 'person'
+export type LegalConsentSelection = { personalData: boolean; publicOffer: boolean }
+export type LegalConsentConfig =
+  | { enabled: false }
+  | { enabled: true; documents: { personalData: { version: string; url: string }; publicOffer: { version: string; url: string } } }
 
 /** Всё, что админ заполняет в форме услуги; адрес сервер придумает сам. */
 export type ServicePayload = Omit<Service, 'id' | 'slug' | 'hasFile'> & { fileId?: string | null }
@@ -96,9 +100,11 @@ export type RegisterPayload = {
   clientType: ClientType
   companyName?: string
   inn?: string
+  consents?: LegalConsentSelection
 }
 
 export const api = {
+  legalConsentConfig: () => request<LegalConsentConfig>('/api/legal/consents'),
   me: () => request<{ user: ApiUser }>('/api/auth/me'),
 
   register: (payload: RegisterPayload) =>
@@ -152,10 +158,10 @@ export const api = {
       body: JSON.stringify({ body }),
     }),
 
-  createOrder: (slug: string, comment: string, parentOrderId?: string, services?: string[]) =>
+  createOrder: (slug: string, comment: string, parentOrderId?: string, services?: string[], consents?: LegalConsentSelection) =>
     request<{ order: Order }>('/api/orders', {
       method: 'POST',
-      body: JSON.stringify({ slug, comment, parentOrderId, services }),
+      body: JSON.stringify({ slug, comment, parentOrderId, services, consents }),
     }),
 
   payOrder: (id: string, method: PaymentMethod) =>
@@ -171,9 +177,9 @@ export const api = {
   adminPayments: () => request<{ payments: Array<{ id: string; order_id: string | null; instruction_purchase_id: string | null; payment_link_id: string; operation_id: string | null; amount: string; currency: string; status: string; payment_method: string | null; paid_at: string | null; created_at: string }> }>('/api/admin/payments'),
   adminReconcilePayment: (id: string, operationId: string) => request<{ status: string }>(`/api/admin/payments/${encodeURIComponent(id)}/reconcile`, { method: 'POST', body: JSON.stringify({ operationId }) }),
   adminCloseUncertainPayment: (id: string) => request<{ status: string }>(`/api/admin/payments/${encodeURIComponent(id)}/close-uncertain`, { method: 'POST', body: JSON.stringify({ confirm: true }) }),
-  payInstruction: (token: string) => request<{ paymentUrl: string }>(`/api/instruction-purchases/${encodeURIComponent(token)}/pay`, { method: 'POST' }),
+  payInstruction: (token: string, consents?: LegalConsentSelection) => request<{ paymentUrl: string }>(`/api/instruction-purchases/${encodeURIComponent(token)}/pay`, { method: 'POST', body: JSON.stringify({ consents }) }),
   instructionPurchasePayment: (token: string) => request<{ purchase: InstructionPurchase; paymentStatus: string | null }>(`/api/instruction-purchases/${encodeURIComponent(token)}/payment`),
-  requestInstructionRecovery: (email: string) => request<{ message: string }>('/api/instruction-purchases/recover/request', { method: 'POST', body: JSON.stringify({ email }) }),
+  requestInstructionRecovery: (email: string, consents?: LegalConsentSelection) => request<{ message: string }>('/api/instruction-purchases/recover/request', { method: 'POST', body: JSON.stringify({ email, consents }) }),
   completeInstructionRecovery: (token: string) => request<{ accessToken: string }>('/api/instruction-purchases/recover/complete', { method: 'POST', body: JSON.stringify({ token }) }),
 
   cancelOrder: (id: string) =>
@@ -197,12 +203,12 @@ export const api = {
   adminServices: () => request<{ services: Service[] }>('/api/admin/services'),
 
   instructionPaymentConfig: () => request<{ testPaymentsEnabled: boolean; paymentsEnabled: boolean }>('/api/instruction-purchases/config'),
-  createInstructionPurchase: (slug: string, email: string) => request<{ purchase: InstructionPurchase; accessToken: string }>('/api/instruction-purchases', {
-    method: 'POST', body: JSON.stringify({ slug, email }),
+  createInstructionPurchase: (slug: string, email: string, consents?: LegalConsentSelection) => request<{ purchase: InstructionPurchase; accessToken: string }>('/api/instruction-purchases', {
+    method: 'POST', body: JSON.stringify({ slug, email, consents }),
   }),
   instructionPurchase: (token: string) => request<{ purchase: InstructionPurchase; testPaymentsEnabled: boolean }>(`/api/instruction-purchases/${encodeURIComponent(token)}`),
-  testPayInstruction: (token: string, method: PaymentMethod) => request<{ purchase: InstructionPurchase; download: InstructionDownload }>(`/api/instruction-purchases/${encodeURIComponent(token)}/test-pay`, {
-    method: 'POST', body: JSON.stringify({ method }),
+  testPayInstruction: (token: string, method: PaymentMethod, consents?: LegalConsentSelection) => request<{ purchase: InstructionPurchase; download: InstructionDownload }>(`/api/instruction-purchases/${encodeURIComponent(token)}/test-pay`, {
+    method: 'POST', body: JSON.stringify({ method, consents }),
   }),
   instructionDownloadLink: (token: string) => request<{ download: InstructionDownload }>(`/api/instruction-purchases/${encodeURIComponent(token)}/download-link`, { method: 'POST' }),
 

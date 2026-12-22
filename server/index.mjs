@@ -7,6 +7,7 @@ import { pool } from './db/pool.mjs'
 import { runMigrations } from './db/migrate.mjs'
 import { attachUser } from './middleware.mjs'
 import { authRouter } from './routes/auth.mjs'
+import { legalRouter } from './routes/legal.mjs'
 import { adminRouter } from './routes/admin.mjs'
 import { adminServicesRouter, servicesRouter } from './routes/services.mjs'
 import { ordersRouter } from './routes/orders.mjs'
@@ -40,6 +41,7 @@ app.get('/api/health', async (_req, res) => {
   }
 })
 app.use('/api/auth', authRouter)
+app.use('/api/legal', legalRouter)
 app.use('/api/services', servicesRouter)
 app.use('/api/orders', ordersRouter)
 app.use('/api/instruction-purchases', instructionPurchasesRouter)
