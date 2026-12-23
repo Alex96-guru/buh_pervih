@@ -86,7 +86,7 @@ export function OrderPage() {
         <div className="mx-auto w-full max-w-[720px]">
           {uploadError && <p role="alert" className="mb-5 rounded-[14px] border border-[var(--danger)] bg-white p-4 text-[14px] text-[var(--danger)]">{uploadError}</p>}
           {order ? (
-            <OrderContent order={order} onChange={setOrder} relatedOrders={relatedOrders} currentUserId={user?.id ?? ''} isAdmin={user?.role === 'admin'} />
+            <OrderContent order={order} onChange={setOrder} relatedOrders={relatedOrders} currentUserId={user?.id ?? ''} isAdmin={user?.role === 'admin'} clientType={user?.clientType} />
           ) : (
             <p
               role={error ? 'alert' : undefined}
@@ -122,7 +122,7 @@ function StatusBadge({ status }: { status: Order['status'] }) {
   )
 }
 
-function OrderContent({ order, onChange, relatedOrders, currentUserId, isAdmin }: { order: Order; onChange: (order: Order) => void; relatedOrders: RelatedOrder[]; currentUserId: string; isAdmin: boolean }) {
+function OrderContent({ order, onChange, relatedOrders, currentUserId, isAdmin, clientType }: { order: Order; onChange: (order: Order) => void; relatedOrders: RelatedOrder[]; currentUserId: string; isAdmin: boolean; clientType?: 'ip' | 'ooo' | 'person' }) {
   return (
     <div className="flex w-full flex-col gap-5 lg:gap-6">
       <div className="flex w-full flex-col gap-3">
@@ -188,7 +188,7 @@ function OrderContent({ order, onChange, relatedOrders, currentUserId, isAdmin }
 
       {order.status === 'awaiting_payment' && (
         import.meta.env.PROD
-          ? <ProductionPayment order={order} onChange={onChange} />
+          ? <ProductionPayment order={order} onChange={onChange} clientType={clientType} />
           : <PaymentForm order={order} onChange={onChange} />
       )}
       {(order.status === 'paid' || order.status === 'closed') && <PaidState order={order} />}
@@ -225,9 +225,12 @@ function OrderContent({ order, onChange, relatedOrders, currentUserId, isAdmin }
   )
 }
 
-function ProductionPayment({ order, onChange }: { order: Order; onChange: (order: Order) => void }) {
+function ProductionPayment({ order, onChange, clientType }: { order: Order; onChange: (order: Order) => void; clientType?: 'ip' | 'ooo' | 'person' }) {
   const [enabled, setEnabled] = useState(false)
   useEffect(() => { void api.orderPaymentConfig(order.id).then((result) => setEnabled(result.enabled)).catch(() => setEnabled(false)) }, [order.id])
+  if (clientType === 'ip' || clientType === 'ooo') {
+    return <StateNote icon={Clock} tone="accent">Для ИП и ООО оплата производится по счёту через Контур. Специалист сообщит о счёте после выполнения услуги.</StateNote>
+  }
   return enabled
     ? <PaymentForm order={order} onChange={onChange} live />
     : <StateNote icon={Clock} tone="accent">Итоговая стоимость подтверждена, но онлайн-оплата пока закрыта. Когда она станет доступна, здесь появится кнопка «Оплатить». Специалист сообщит об этом в переписке.</StateNote>

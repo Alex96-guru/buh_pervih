@@ -26,7 +26,7 @@ test('payment switches are independent and control mode requires an admin and fi
 test('one-order control payment is limited to its owner and exact order ID', () => {
   const id = '1c87d407-2022-4c64-9e90-daa22015117d'
   const order = { id, user_id: 'client-1' }
-  const owner = { id: 'client-1', role: 'client' }
+  const owner = { id: 'client-1', role: 'client', client_type: 'person' }
   const env = { TOCHKA_PAYMENTS_ENABLED: 'true', TOCHKA_ORDER_PAYMENTS_ENABLED: 'false',
     TOCHKA_CONTROL_ORDER_ENABLED: 'true', TOCHKA_CONTROL_ORDER_ID: id }
   assert.equal(orderPaymentAvailable(owner, order, env), true)
@@ -37,6 +37,12 @@ test('one-order control payment is limited to its owner and exact order ID', () 
   assert.equal(controlOrderAllowed(owner, order, { ...env, TOCHKA_CONTROL_ORDER_ID: 'not-a-uuid' }), false)
   assert.equal(controlOrderAllowed(owner, order, { ...env, TOCHKA_ORDER_PAYMENTS_ENABLED: 'true' }), false)
   assert.equal(orderPaymentAvailable(owner, order, { ...env, TOCHKA_ORDER_PAYMENTS_ENABLED: 'true' }), true)
+  for (const clientType of ['ip', 'ooo']) {
+    assert.equal(orderPaymentAvailable({ ...owner, client_type: clientType }, order,
+      { ...env, TOCHKA_ORDER_PAYMENTS_ENABLED: 'true' }), false)
+  }
+  assert.equal(orderPaymentAvailable(owner, { ...order, user_id: 'client-2' },
+    { ...env, TOCHKA_ORDER_PAYMENTS_ENABLED: 'true' }), false)
 })
 import { checkAccessibleAccounts, discoverBankIdentity, verifyAccessibleAccounts, verifyBankIdentity } from '../server/tochka/identity.mjs'
 import { operationMatchesPayment } from '../server/tochka/payments.mjs'

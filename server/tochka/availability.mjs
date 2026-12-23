@@ -18,7 +18,11 @@ export function controlOrderAllowed(user, order, env = process.env) {
 }
 
 export function orderPaymentAvailable(user, order, env = process.env) {
-  return orderPaymentsOpen(env) || controlOrderAllowed(user, order, env)
+  if (orderPaymentsOpen(env)) {
+    return user?.role === 'client' && user?.client_type === 'person' &&
+      typeof user?.id === 'string' && order?.user_id === user.id
+  }
+  return controlOrderAllowed(user, order, env)
 }
 
 export function instructionPaymentsOpen(env = process.env) {

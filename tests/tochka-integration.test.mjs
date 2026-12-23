@@ -138,6 +138,24 @@ test('mocked bank: order, guest purchase, webhook, recovery and guarded download
     const cookie = (await call('/api/auth/login', { method: 'POST', body: { login: 'buyer@example.test', password: 'safe-password-123' } })).cookie
     const user = (await db.query("SELECT id FROM users WHERE email = 'buyer@example.test'")).rows[0]
     const service = (await db.query("SELECT id, slug, title, price FROM services WHERE kind = 'service' LIMIT 1")).rows[0]
+    for (const clientType of ['ip', 'ooo']) {
+      const email = `${clientType}@example.test`
+      assert.equal((await call('/api/auth/register', { method: 'POST', body: {
+        fullName: 'Business Buyer', email, phone: clientType === 'ip' ? '79005554445' : '79005554446',
+        password: 'safe-password-123', clientType,
+        companyName: 'Test Company', inn: clientType === 'ip' ? '123456789012' : '1234567890',
+      } })).status, 201)
+      await db.query('UPDATE users SET email_verified_at = now() WHERE email = $1', [email])
+      const businessCookie = (await call('/api/auth/login', { method: 'POST',
+        body: { login: email, password: 'safe-password-123' } })).cookie
+      const businessUser = (await db.query('SELECT id FROM users WHERE email = $1', [email])).rows[0]
+      const businessOrder = (await db.query(`INSERT INTO orders (user_id, service_id, service_slug, service_title,
+        price, amount, comment, status, final_amount) VALUES ($1,$2,$3,$4,$5,250,'','awaiting_payment',250) RETURNING id`,
+      [businessUser.id, service.id, service.slug, service.title, service.price])).rows[0]
+      assert.equal((await call(`/api/orders/payment-config?orderId=${businessOrder.id}`, { cookie: businessCookie })).data.enabled, false)
+      assert.equal((await call(`/api/orders/${businessOrder.id}/pay`, { method: 'POST', cookie: businessCookie })).status, 503)
+      assert.equal(operations.size, 0)
+    }
     const order = (await db.query(`INSERT INTO orders (user_id, service_id, service_slug, service_title,
       price, amount, comment, status, final_amount) VALUES ($1,$2,$3,$4,$5,250,'','awaiting_payment',250) RETURNING id`,
     [user.id, service.id, service.slug, service.title, service.price])).rows[0]
