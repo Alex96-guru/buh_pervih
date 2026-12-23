@@ -9,6 +9,15 @@ export function PrivacyPage() {
         <h1 className="mb-8 text-[30px] leading-tight font-bold lg:text-[42px]">Обработка персональных данных</h1>
         <div className="space-y-6">
           <section>
+            <h2 className="mb-2 text-[22px] font-bold">Юридические документы</h2>
+            <p>Редакция 1.0 от 23.12.2026. Документы доступны для скачивания:</p>
+            <ul className="mt-2 list-disc space-y-1 pl-6">
+              <li><a className="font-semibold text-[var(--accent)] underline" href="/legal/2026-12-23/privacy-policy.docx">Политика в отношении обработки персональных данных</a></li>
+              <li><a className="font-semibold text-[var(--accent)] underline" href="/legal/2026-12-23/personal-data-consent.docx">Согласие на обработку персональных данных</a></li>
+              <li><a className="font-semibold text-[var(--accent)] underline" href="/legal/2026-12-23/public-offer.docx">Публичная оферта</a></li>
+            </ul>
+          </section>
+          <section>
             <h2 className="mb-2 text-[22px] font-bold">Кто обрабатывает данные</h2>
             <p>ООО ЦБО «Бухгалтерия Первых». Вопросы по данным можно направить на <a className="font-semibold text-[var(--accent)] underline" href="mailto:Buhpervih@yandex.ru">Buhpervih@yandex.ru</a>.</p>
           </section>
