@@ -70,7 +70,7 @@ export function UserMenu({ size = 40 }: { size?: 36 | 40 }) {
               className={cn(itemClass, 'text-[var(--ink)] hover:bg-[var(--page-bg)]')}
             >
               <Users size={18} className="shrink-0 text-[var(--ink-2)]" />
-              Пользователи
+              Админ-панель
             </Link>
           )}
 
