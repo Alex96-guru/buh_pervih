@@ -1,6 +1,6 @@
 import type { ComponentType } from 'react'
 import { Globe, Mail, MessageCircle, Send } from 'lucide-react'
-import { VkIcon } from './BrandIcons'
+import { MaxIcon, VkIcon } from './BrandIcons'
 import { cn } from '../lib/cn'
 import { linkProps } from '../lib/links'
 
@@ -12,6 +12,7 @@ const ICONS: Record<string, IconComponent> = {
   mail: Mail,
   globe: Globe,
   vk: VkIcon,
+  max: MaxIcon,
 }
 
 /** Плитка канала связи — компонент «Плитка мессенджера» из дизайн-системы. */

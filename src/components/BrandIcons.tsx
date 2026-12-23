@@ -22,3 +22,8 @@ export function VkIcon({ size = 24, className }: { size?: number; className?: st
     </svg>
   )
 }
+
+/** Оригинальный цветной знак: https://go.max.ru/brandbook (max-colored.zip). */
+export function MaxIcon({ size = 24, className }: { size?: number; className?: string }) {
+  return <img src="/brands/max-colored.svg" width={size} height={size} alt="" aria-hidden="true" className={className} />
+}

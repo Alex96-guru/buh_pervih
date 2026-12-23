@@ -270,7 +270,7 @@ export const CONTACTS = {
   hours: 'Пн–Пт 9:00–18:00 МСК',
   qrCaption: 'Наведите камеру телефона — откроется Telegram',
   rows: [
-    { icon: 'message-circle', label: 'MAX', value: '8 902 633-53-87', href: MAX_HREF, force: true },
+    { icon: 'max', label: 'MAX', value: '8 902 633-53-87', href: MAX_HREF, force: true },
     { icon: 'send', label: 'Telegram', value: '@Buhpervih', href: ORDER_HREF },
     { icon: 'mail', label: 'Почта', value: 'Buhpervih@yandex.ru', href: MAIL_HREF },
     { icon: 'vk', label: 'ВКонтакте', value: 'vk.ru/buhgalterskieuslugy', href: VK_HREF },
@@ -292,7 +292,7 @@ export const MESSENGERS: Array<{
   /** Работает даже когда остальные ссылки выключены. */
   force?: boolean
 }> = [
-  { icon: 'message-circle', channel: 'MAX', contact: '8 902 633-53-87', href: MAX_HREF, force: true },
+  { icon: 'max', channel: 'MAX', href: MAX_HREF, force: true },
   // Адрес сообщества намеренно не выводим — на плитке остаётся только название.
   { icon: 'vk', channel: 'ВКонтакте', href: VK_HREF },
 ]

@@ -1,6 +1,6 @@
 import type { ComponentType } from 'react'
 import { Globe, Mail, MessageCircle, Send } from 'lucide-react'
-import { VkIcon } from '../components/BrandIcons'
+import { MaxIcon, VkIcon } from '../components/BrandIcons'
 import { RevealDiv } from '../components/Reveal'
 import { linkProps } from '../lib/links'
 import { CONTACTS, HERO } from '../lib/content'
@@ -13,6 +13,7 @@ const ICONS: Record<string, IconComponent> = {
   mail: Mail,
   globe: Globe,
   vk: VkIcon,
+  max: MaxIcon,
 }
 
 /** Каналы связи и QR — общий блок для главной и страницы «Контакты». */
