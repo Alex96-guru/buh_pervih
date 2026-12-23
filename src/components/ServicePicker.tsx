@@ -2,7 +2,9 @@ import { useState } from 'react'
 import { Check, Info, Wallet } from 'lucide-react'
 import { cn } from '../lib/cn'
 import { linkProps } from '../lib/links'
-import { ORDER_HREF, PAYMENT_NOTE, PICKER } from '../lib/content'
+import { ORDER_HREF, PAYMENT_NOTE, DOCS_NOTE } from '../lib/content'
+import { PICKER_TABS, pickerService } from '../lib/home-catalog'
+import type { Service } from '../lib/catalog'
 
 function Callout({ icon, children }: { icon: 'info' | 'wallet'; children: string }) {
   const Icon = icon === 'info' ? Info : Wallet
@@ -16,9 +18,9 @@ function Callout({ icon, children }: { icon: 'info' | 'wallet'; children: string
   )
 }
 
-export function ServicePicker() {
+export function ServicePicker({ services, loading, error }: { services: Service[] | null; loading: boolean; error: string }) {
   const [active, setActive] = useState(1)
-  const current = PICKER[active]
+  const current = pickerService(services ?? [], PICKER_TABS[active].id)
 
   return (
     <div className="flex w-full flex-col items-start gap-[18px] rounded-[20px] border-[1.5px] border-white bg-[#FFFFFFB3] p-7 backdrop-blur-[12px] lg:w-[560px] lg:shrink-0">
@@ -28,7 +30,7 @@ export function ServicePicker() {
         aria-label="Этап работы"
         className="flex w-full gap-1 rounded-[12px] bg-[var(--page-bg)] p-1"
       >
-        {PICKER.map((item, i) => (
+        {PICKER_TABS.map((item, i) => (
           <button
             key={item.id}
             role="tab"
@@ -47,30 +49,31 @@ export function ServicePicker() {
       </div>
 
       <h3 className="w-full text-[24px] font-bold tracking-[-0.5px] text-[var(--ink)]">
-        {current.title}
+        {current?.title ?? (loading ? 'Загружаем услугу…' : 'Услуга временно недоступна')}
       </h3>
 
       <p className="w-full text-[40px] font-extrabold tracking-[-1.2px] text-[var(--accent)] lg:text-[44px] lg:tracking-[-1.32px]">
-        {current.price}
+        {current?.price ?? ''}
       </p>
 
       <div className="h-px w-full bg-[var(--line)]" />
 
-      {current.checklist && (
+      {current && current.needs.length > 0 && (
         <>
           <p className="text-[16px] font-bold text-[var(--ink)]">Что понадобится</p>
           <ul className="flex w-full flex-col gap-[10px]">
-            {current.checklist.map((item) => (
-              <li key={item} className="flex items-center gap-[10px]">
+            {current.needs.map((item) => (
+              <li key={item.text} className="flex items-center gap-[10px]">
                 <Check size={20} className="shrink-0 text-[var(--accent)]" />
-                <span className="text-[16px] font-medium text-[var(--ink)]">{item}</span>
+                <span className="text-[16px] font-medium text-[var(--ink)]">{item.text}</span>
               </li>
             ))}
           </ul>
         </>
       )}
 
-      {current.note && <Callout icon="info">{current.note}</Callout>}
+      {current && current.needs.length === 0 && <Callout icon="info">{DOCS_NOTE}</Callout>}
+      {!current && error && <p role="alert" className="text-[14px] text-[var(--danger)]">Не удалось загрузить каталог. Обновите страницу.</p>}
 
       <a
         {...linkProps(ORDER_HREF)}

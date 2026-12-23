@@ -129,7 +129,7 @@ export const api = {
 
   logout: () => request<void>('/api/auth/logout', { method: 'POST' }),
 
-  services: () => request<{ services: Service[] }>('/api/services'),
+  services: () => request<{ services: Service[] }>('/api/services', { cache: 'no-store' }),
 
   service: (slug: string) =>
     request<{ service: Service }>(`/api/services/${encodeURIComponent(slug)}`),

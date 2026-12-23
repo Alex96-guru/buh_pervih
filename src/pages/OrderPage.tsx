@@ -208,7 +208,7 @@ function OrderContent({ order, onChange, relatedOrders, currentUserId, isAdmin }
         </StateNote>
       )}
       {order.status === 'in_progress' && <StateNote icon={Clock} tone="accent">Специалист выполняет вашу задачу. Если понадобятся документы, он напишет в переписке.</StateNote>}
-      {order.status === 'completed' && <StateNote icon={CircleCheck} tone="accent">Работа выполнена. Специалист укажет итоговую стоимость и выставит оплату здесь.</StateNote>}
+      {order.status === 'completed' && <StateNote icon={CircleCheck} tone="accent">Работа выполнена. Специалист выставит оплату по согласованной до начала работы стоимости.</StateNote>}
       {order.status === 'cancelled' && (
         <>
           <StateNote icon={CircleX} tone="muted">
@@ -333,7 +333,7 @@ function PaymentForm({ order, onChange, live = false }: { order: Order; onChange
             {payError}
           </p>
         )}
-        <p className="text-[14px] leading-[20px] text-[var(--ink-2)]">Итоговая стоимость выставлена после выполнения работы.</p>
+        <p className="text-[14px] leading-[20px] text-[var(--ink-2)]">Сумма согласована до начала работы. Оплата доступна после выполнения услуги.</p>
       </div>
     </>
   )

@@ -88,9 +88,11 @@ export function buildCatalog(services: Service[], showEmptyInstructions = false)
 /** На карточке каталога — первые три документа и «и ещё N». */
 export const CARD_NEEDS_LIMIT = 3
 
+import { INSTRUCTION_PAYMENT_RULE, SERVICE_PAYMENT_RULE } from './payment-copy'
+
 export const CATALOG_HERO = {
   title: 'Услуги и цены',
-  lead: 'Для услуг указана базовая стоимость: итоговую сумму сообщим после выполнения работы. Готовые инструкции оплачиваются заранее и доступны сразу после оплаты.',
+  lead: `Для услуг указана базовая стоимость. ${SERVICE_PAYMENT_RULE} ${INSTRUCTION_PAYMENT_RULE} Доступ к файлу открывается после оплаты.`,
 }
 
 export const CONSULTATION = {

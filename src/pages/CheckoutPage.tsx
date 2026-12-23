@@ -15,7 +15,8 @@ import { CATALOG_PATH, groupTitle, hasDirectContact } from '../lib/catalog'
 import type { Service } from '../lib/catalog'
 import { cn } from '../lib/cn'
 import { formatFileSize, MAX_FILE_SIZE, MAX_ORDER_FILES } from '../lib/files'
-import { formatRub, isBasePrice, orderPath, parseOrderCart, withOrderCart } from '../lib/orders'
+import { formatRub, orderPath, parseOrderCart, withOrderCart } from '../lib/orders'
+import { SERVICE_PAYMENT_RULE } from '../lib/payment-copy'
 import type { Order } from '../lib/orders'
 import { useService } from '../lib/useServices'
 
@@ -343,11 +344,7 @@ function CheckoutContent({ service, user, parentOrderId, cart }: { service: Serv
             <div className="flex w-full items-start gap-[10px] rounded-[16px] bg-[var(--accent-soft)] px-4 py-[14px]">
               <Info size={20} className="mt-px shrink-0 text-[var(--accent)]" />
               <p className="flex-1 text-[15px] leading-[22px] font-medium text-[var(--ink)]">
-                {!amount
-                  ? 'Стоимость зависит от задачи. Специалист изучит её, выполнит работу и выставит оплату в личном кабинете.'
-                  : selectedServices.some((item) => isBasePrice(item.price))
-                    ? 'Это предварительная стоимость. Итоговую сумму специалист укажет после выполнения работы.'
-                    : 'После оформления вы сможете написать специалисту. Оплата появится после выполнения работы.'}
+                {SERVICE_PAYMENT_RULE} После оформления вы сможете обсудить задачу со специалистом в переписке.
               </p>
             </div>
           </div>
