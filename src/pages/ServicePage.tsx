@@ -9,6 +9,7 @@ import type { CatalogNeed, Service } from '../lib/catalog'
 import { cn } from '../lib/cn'
 import { linkProps } from '../lib/links'
 import { DOCS_NOTE } from '../lib/content'
+import { SERVICE_PAYMENT_RULE } from '../lib/payment-copy'
 import { checkoutPath, parseOrderCart, withOrderCart } from '../lib/orders'
 import { useService } from '../lib/useServices'
 import { InstructionPurchase } from '../components/InstructionPurchase'
@@ -33,7 +34,7 @@ function Summary({ slug, price, parentOrderId, cart, specialist }: { slug: strin
       <div className="flex w-full items-start gap-[10px] rounded-[16px] bg-[var(--accent-soft)] px-4 py-[14px]">
         <Info size={20} className="mt-px shrink-0 text-[var(--accent)]" />
         <p className="flex-1 text-[15px] leading-[22px] font-medium text-[var(--ink)]">
-          {specialist ? 'После заявки откроется чат на сайте. MAX и почта доступны ниже.' : DOCS_NOTE}
+          {SERVICE_PAYMENT_RULE} {specialist ? 'После заявки откроется чат на сайте. MAX и почта доступны ниже.' : DOCS_NOTE}
         </p>
       </div>
     </div>

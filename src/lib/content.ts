@@ -41,7 +41,7 @@ export const START = {
 export const PAYMENT_NOTE = SERVICE_PAYMENT_RULE
 
 export const DOCS_NOTE =
-  'Не знаете, какие документы нужны? Оставьте заявку — специалист свяжется с вами и поможет их собрать'
+  'Не знаете, какие документы нужны? Оформите заявку — специалист свяжется с вами и поможет их собрать'
 
 export const SERVICES = {
   title: 'Услуги и цены',
