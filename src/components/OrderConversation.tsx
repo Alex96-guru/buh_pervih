@@ -155,7 +155,8 @@ export function OrderConversation({ orderId, currentUserId, isAdmin = false }: {
         <h2 className="text-[22px] font-bold text-[var(--ink)]">Переписка по заказу</h2>
         <p className="text-[14px] text-[var(--ink-2)]">Сообщения обновляются каждые 10 секунд.</p>
       </div>
-      <div ref={conversationRef} onScroll={(event) => { const box = event.currentTarget; atBottomRef.current = box.scrollHeight - box.scrollTop - box.clientHeight < 48; if (atBottomRef.current) markVisibleMessagesRead() }} aria-live="polite" className="flex max-h-[420px] min-h-[120px] flex-col gap-3 overflow-y-auto rounded-[14px] bg-[var(--page-bg)] p-4">
+      <div className="overflow-hidden rounded-[14px] border border-[var(--line)] bg-[var(--page-bg)]">
+        <div ref={conversationRef} onScroll={(event) => { const box = event.currentTarget; atBottomRef.current = box.scrollHeight - box.scrollTop - box.clientHeight < 48; if (atBottomRef.current) markVisibleMessagesRead() }} aria-live="polite" className="flex max-h-[420px] min-h-[120px] flex-col gap-3 overflow-y-auto p-4">
         {!messages && !files && !loadError && <p className="text-[15px] text-[var(--ink-2)]">Загружаем переписку…</p>}
         {messages && files && entries.length === 0 && <p className="text-[15px] text-[var(--ink-2)]">Пока сообщений и файлов нет. Напишите первым.</p>}
         {entries.map((entry) => {
@@ -186,8 +187,8 @@ export function OrderConversation({ orderId, currentUserId, isAdmin = false }: {
             </div>
           )
         })}
-      </div>
-      <form onSubmit={send} className="flex flex-col gap-3">
+        </div>
+        <form onSubmit={send} className="flex flex-col gap-3 border-t border-[var(--line)] bg-white p-4">
         <label htmlFor={`message-${orderId}`} className="text-[15px] font-semibold text-[var(--ink)]">Ваше сообщение</label>
         <textarea
           id={`message-${orderId}`}
@@ -208,7 +209,8 @@ export function OrderConversation({ orderId, currentUserId, isAdmin = false }: {
             {sending ? 'Отправляем…' : 'Отправить'}
           </button>
         </div>
-      </form>
+        </form>
+      </div>
     </section>
   )
 }
