@@ -25,6 +25,10 @@ const TYPES: Array<{ value: ClientType; label: string }> = [
 
 type Field_ = 'companyName' | 'inn' | 'fullName' | 'phone' | 'email' | 'password'
 type Errors = Partial<Record<Field_, string>>
+const FIELD_LABELS: Record<Field_, string> = {
+  companyName: 'Название компании', inn: 'ИНН', fullName: 'Ваше имя',
+  phone: 'Телефон', email: 'Почта', password: 'Пароль',
+}
 
 export function RegisterForm({ onSwitchToLogin }: { onSwitchToLogin: () => void }) {
   const { signedIn } = useAuth()
@@ -45,6 +49,10 @@ export function RegisterForm({ onSwitchToLogin }: { onSwitchToLogin: () => void 
   const { config: legalConfig, error: legalConfigError } = useLegalConsentConfig()
   const [consents, setConsents] = useState<LegalConsentSelection>({ personalData: false, publicOffer: false })
   const [consentError, setConsentError] = useState('')
+  const firstInvalid = (Object.entries(errors) as Array<[Field_, string | undefined]>).find(([, message]) => Boolean(message))
+  const errorSummary = formError || consentError || (firstInvalid
+    ? `Проверьте поле «${FIELD_LABELS[firstInvalid[0]]}»: ${firstInvalid[1]}`
+    : '')
 
   function validate(): Errors {
     const next: Errors = {}
@@ -124,13 +132,16 @@ export function RegisterForm({ onSwitchToLogin }: { onSwitchToLogin: () => void 
 
   function clear(field: Field_) {
     setErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev))
+    setFormError('')
   }
 
   if (registered) return (
     <div className="w-full max-w-[440px] rounded-[20px] border border-[var(--line)] bg-white p-6 text-center lg:p-8">
       <h2 className="text-[28px] font-bold text-[var(--ink)]">Подтвердите почту</h2>
       <p role="status" className="mt-4 text-[var(--ink-2)]">
-        {emailSent ? 'Мы отправили письмо со ссылкой на ваш адрес. Ссылка действует 24 часа. Проверьте также папку «Спам».' : 'Аккаунт создан, но письмо пока не отправлено. Запросите письмо повторно.'}
+        {emailSent
+          ? <>Мы отправили письмо со ссылкой на <strong>{email.trim().toLowerCase()}</strong>. Ссылка действует 24 часа. Проверьте также папку «Спам».</>
+          : <>Аккаунт создан, но письмо на <strong>{email.trim().toLowerCase()}</strong> пока не отправлено. Запросите письмо повторно.</>}
       </p>
       <a href="/verify-email" className="mt-6 inline-block font-semibold text-[var(--accent)] hover:underline">Отправить письмо повторно</a>
     </div>
@@ -254,14 +265,10 @@ export function RegisterForm({ onSwitchToLogin }: { onSwitchToLogin: () => void 
           error={errors.password}
         />
 
-        {formError && (
-          <p role="alert" className="text-[14px] font-medium text-[var(--danger)]">
-            {formError}
-          </p>
-        )}
-
         <LegalConsents config={legalConfig} value={consents} onChange={(value) => { setConsents(value); setConsentError('') }} offer={false} error={consentError} />
         {legalConfigError && <p role="alert" className="text-[14px] text-[var(--danger)]">{legalConfigError}</p>}
+
+        {errorSummary && <p role="alert" className="w-full text-[14px] font-medium text-[var(--danger)]">{errorSummary}</p>}
 
         <SubmitButton disabled={sending || !legalConfig || Boolean(legalConfigError)}>
           {sending ? 'Отправляем…' : 'Зарегистрироваться'}

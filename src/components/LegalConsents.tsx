@@ -29,19 +29,23 @@ export function LegalConsents({ config, value, onChange, offer, error }: {
   if (!config?.enabled) return null
   return <fieldset className="flex w-full flex-col gap-3 text-[14px] leading-5 text-[var(--ink)]">
     <legend className="sr-only">Юридические документы</legend>
-    <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
+    <div className="flex items-start gap-2">
       <input id={`${id}-personal`} type="checkbox" required checked={value.personalData}
         onChange={(event) => onChange({ ...value, personalData: event.target.checked })}
         className="mt-1 h-4 w-4 shrink-0 accent-[var(--accent)]" />
-      <label htmlFor={`${id}-personal`}>Я даю согласие на обработку персональных данных.</label>
-      <a href={config.documents.personalData.url} target="_blank" rel="noopener noreferrer" className="font-semibold text-[var(--accent)] hover:underline">Открыть документ</a>
+      <div className="min-w-0">
+        <label htmlFor={`${id}-personal`} className="block">Я даю согласие на обработку персональных данных.</label>
+        <a href={config.documents.personalData.url} target="_blank" rel="noopener noreferrer" className="mt-1 inline-block font-semibold text-[var(--accent)] hover:underline">Открыть документ</a>
+      </div>
     </div>
-    {offer && <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
+    {offer && <div className="flex items-start gap-2">
       <input id={`${id}-offer`} type="checkbox" required checked={value.publicOffer}
         onChange={(event) => onChange({ ...value, publicOffer: event.target.checked })}
         className="mt-1 h-4 w-4 shrink-0 accent-[var(--accent)]" />
-      <label htmlFor={`${id}-offer`}>Я принимаю публичную оферту.</label>
-      <a href={config.documents.publicOffer.url} target="_blank" rel="noopener noreferrer" className="font-semibold text-[var(--accent)] hover:underline">Открыть документ</a>
+      <div className="min-w-0">
+        <label htmlFor={`${id}-offer`} className="block">Я принимаю публичную оферту.</label>
+        <a href={config.documents.publicOffer.url} target="_blank" rel="noopener noreferrer" className="mt-1 inline-block font-semibold text-[var(--accent)] hover:underline">Открыть документ</a>
+      </div>
     </div>}
     {error && <p role="alert" className="font-medium text-[var(--danger)]">{error}</p>}
   </fieldset>
